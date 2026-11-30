@@ -711,7 +711,7 @@ model WhatsAppMessage {
   waId     String // WhatsApp message id
   fromMe   Boolean
   type     String  @default("text") // text|image|video|document|audio|location|poll|sticker
-  body     String  @default("") // add @db.Text if you're on MySQL
+  body     String  @default("") @db.Text // add @db.Text if you're on MySQL
   fileName String?
   status   String  @default("sent") // sent|delivered|read
   isRead   Boolean @default(false)
