@@ -2,6 +2,7 @@ import { MiningDataAgent } from "../ai/agent.js";
 import prisma from "../config/prismaClient.js";
 import ApiError from "../utils/ApiError.js";
 import { ApifyClient } from "apify-client";
+import { getInsightsSafely, serializePosts } from "../utils/social-content/miningInsights.js";
 
 
 export const getRedditPosts = async (req, res, next) => {
@@ -65,6 +66,21 @@ export const getRedditPosts = async (req, res, next) => {
 };
 
 
+const toAiPost = (p, source) => ({
+  title: (p.title || "").slice(0, 120),
+  text: (p.text || "").replace(/\n+/g, " ").trim().slice(0, 300),
+  source,
+  author: p.author || "unknown",
+  upvotes: p.likes || 0,
+  comments: p.comments || 0,
+  shares: source === "instagram" ? 0 : p.shares || 0,
+  engagementScore: p.engagementScore || 0,
+  url: p.url,
+  externalLink: null,
+  preview: source === "instagram" ? p.media?.[0] || null : null,
+  subreddit: null,
+});
+
 export const getFacebookPostsByQuery = async (req, res, next) => {
   try {
     const { query } = req.params;
@@ -72,93 +88,45 @@ export const getFacebookPostsByQuery = async (req, res, next) => {
 
     const posts = await prisma.facebookPost.findMany({
       where: query
-        ? {
-          OR: [
-            { text: { contains: query } },
-            { title: { contains: query } },
-          ],
-        }
+        ? { OR: [{ text: { contains: query } }, { title: { contains: query } }] }
         : {},
+      // orderBy: { engagementScore: "desc" },
       orderBy: {
-        engagementScore: "desc",
+        createdAt: "desc",
       },
       take: Number(limit),
     });
 
-    const topPosts = posts.slice(0, 5);
-
-    console.log(" post lenght are ", posts.length, " post are ", posts)
-
-    const aiResponse = await MiningDataAgent({
+    const safePosts = serializePosts(posts);
+    const { insights, warning } = await getInsightsSafely({
       query,
-      posts: topPosts,
+      posts: safePosts.slice(0, 20).map((p) => toAiPost(p, "facebook")),
     });
 
-    res.json({
-      success: true,
-      posts,
-      insights: aiResponse,
-    });
+    res.json({ success: true, posts: safePosts, insights, warning });
   } catch (error) {
-    next(new ApiError(500, error.message));
+    next(new ApiError(500, error.message)); // only DB errors reach here
   }
 };
 
 export const getFacebookPosts = async (req, res, next) => {
   try {
     const { limit = 100 } = req.query;
-    const query = "real estate trends";
-
     const posts = await prisma.facebookPost.findMany({
+      //orderBy: { engagementScore: "desc" },
       orderBy: {
-        engagementScore: "desc",
+        createdAt: "desc",
       },
       take: Number(limit),
     });
 
-    const safePosts = posts.map((p) => ({
-      ...p,
-      timestamp: p.timestamp ? Number(p.timestamp) : null,
-    }));
-
-    const cleanedPosts = safePosts.map(p => {
-      const text = (p.text || "").replace(/\n+/g, " ").trim();
-
-      return {
-        title: (p.title || "").slice(0, 120),
-        text: text.slice(0, 300),
-
-        source: "facebook",
-        author: p.author || "unknown",
-
-        upvotes: p.likes || 0,
-        comments: p.comments || 0,
-        shares: p.shares || 0,
-
-        engagementScore: p.engagementScore || 0,
-
-        url: p.url,
-
-        externalLink: null,
-        preview: null,
-        subreddit: null
-      };
+    const safePosts = serializePosts(posts);
+    const { insights, warning } = await getInsightsSafely({
+      query: "real estate trends",
+      posts: safePosts.slice(0, 20).map((p) => toAiPost(p, "facebook")),
     });
 
-    const topPosts = [...cleanedPosts].slice(0, 20);
-
-    console.log(" post lenght are ", posts.length, " post are ", posts)
-
-    const aiResponse = await MiningDataAgent({
-      query,
-      posts: topPosts,
-    });
-
-    res.json({
-      success: true,
-      posts: safePosts,
-      insights: aiResponse,
-    });
+    res.json({ success: true, posts: safePosts, insights, warning });
   } catch (error) {
     next(new ApiError(500, error.message));
   }
@@ -240,7 +208,9 @@ export const scrapeFacebookPosts = async (req, res, next) => {
 
     console.log(" item length", items.length, " items are , ", items);
 
-    const posts = items || [];
+   const posts = (items || []).sort(
+  (a, b) => new Date(b.time || 0) - new Date(a.time || 0)
+);
 
     // 🚀 STEP 4: CLEAN + SAVE (UNCHANGED)
 
@@ -342,69 +312,22 @@ export const scrapeFacebookPosts = async (req, res, next) => {
 export const getInstagramPosts = async (req, res, next) => {
   try {
     const { limit = 100 } = req.query;
-    const query = "real estate trends";
-
     const posts = await prisma.instagramPost.findMany({
-      where: {
-        source: "instagram", // 🔥 IMPORTANT (filter IG only)
-      },
+      where: { source: "instagram" },
+      //orderBy: { engagementScore: "desc" },
       orderBy: {
-        engagementScore: "desc",
+        createdAt: "desc",
       },
       take: Number(limit),
     });
 
-    const safePosts = posts.map((p) => ({
-      ...p,
-      timestamp: p.timestamp ? Number(p.timestamp) : null,
-    }));
-
-    // 🔥 CLEAN FOR AI (same structure as FB but IG-friendly)
-    const cleanedPosts = safePosts.map((p) => {
-      const text = (p.text || "").replace(/\n+/g, " ").trim();
-
-      return {
-        title: (p.title || "").slice(0, 120),
-        text: text.slice(0, 300),
-
-        source: "instagram", // ✅ important
-
-        author: p.author || "unknown",
-
-        // 🔥 normalize naming (same as FB so AI works)
-        upvotes: p.likes || 0,
-        comments: p.comments || 0,
-        shares: 0, // ❌ IG doesn't have shares
-
-        engagementScore: p.engagementScore || 0,
-
-        url: p.url,
-
-        // IG doesn't have these → keep null for consistency
-        externalLink: null,
-        preview: p.media?.[0] || null, // 🔥 use first image as preview
-        subreddit: null,
-      };
+    const safePosts = serializePosts(posts);
+    const { insights, warning } = await getInsightsSafely({
+      query: "real estate trends",
+      posts: safePosts.slice(0, 20).map((p) => toAiPost(p, "instagram")),
     });
 
-    // 🔥 send top posts to AI
-    const topPosts = [...cleanedPosts].slice(0, 20);
-
-    console.log(
-      "📸 IG post length:",
-      posts.length
-    );
-
-    const aiResponse = await MiningDataAgent({
-      query,
-      posts: topPosts,
-    });
-
-    res.json({
-      success: true,
-      posts: safePosts,
-      insights: aiResponse,
-    });
+    res.json({ success: true, posts: safePosts, insights, warning });
   } catch (error) {
     next(new ApiError(500, error.message));
   }
@@ -484,7 +407,11 @@ export const scrapeInstagramPosts = async (req, res, next) => {
 
     console.log(" items are ", items)
 
-    for (const p of items) {
+    const sortedItems = [...items].sort(
+  (a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0)
+);
+
+for (const p of sortedItems) {
       try {
         const text = p.caption || "";
 
