@@ -1,4 +1,5 @@
-import { MiningDataAgent } from "./miningDataAgent.js";
+import { MiningDataAgent } from "../../ai/agent.js";
+
 
 export const EMPTY_INSIGHTS = {
   summary: "",
