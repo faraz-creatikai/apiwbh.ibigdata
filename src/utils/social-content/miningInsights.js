@@ -55,10 +55,17 @@ export async function getInsightsSafely({ query, posts }) {
     const ai = await withTimeout(MiningDataAgent({ query, posts }), 25000);
     return { insights: normalizeInsights(ai), warning: null };
   } catch (err) {
-    console.error("[MiningDataAgent] failed:", err?.message);
-    return {
-      insights: { ...EMPTY_INSIGHTS, summary: "AI insights are unavailable right now." },
-      warning: toWarning(err),
-    };
-  }
+  console.error("[MiningDataAgent] failed:", err?.message);
+
+  // pull the readable part out of: 404 {"error":{"message":"..."}}
+  let reason = String(err?.message || "");
+  try {
+    reason = JSON.parse(reason.slice(reason.indexOf("{")))?.error?.message || reason;
+  } catch {}
+
+  return {
+    insights: { ...EMPTY_INSIGHTS, summary: "AI insights are unavailable right now." },
+    warning: `${toWarning(err)} Reason: ${reason.slice(0, 200)}`,
+  };
+}
 }
