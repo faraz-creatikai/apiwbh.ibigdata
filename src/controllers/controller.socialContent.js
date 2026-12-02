@@ -3,6 +3,7 @@ import prisma from "../config/prismaClient.js";
 import ApiError from "../utils/ApiError.js";
 import { ApifyClient } from "apify-client";
 import { getInsightsSafely, serializePosts } from "../utils/social-content/miningInsights.js";
+import { getApifyClientForAdmin } from "../utils/social-content/apifyClient.js";
 
 
 export const getRedditPosts = async (req, res, next) => {
@@ -161,9 +162,11 @@ export const scrapeFacebookPosts = async (req, res, next) => {
     startDate.setHours(0, 0, 0, 0);
 
 
-    const client = new ApifyClient({
+    /* const client = new ApifyClient({
       token: process.env.APIFY_ACCESS_TOKEN,
-    });
+    }); */
+
+    const { client, facebookActorId } = await getApifyClientForAdmin(req.admin?.id);
 
     // ✅ DEFAULT FALLBACK (only change)
     const DEFAULT_GROUPS = [
@@ -194,8 +197,12 @@ export const scrapeFacebookPosts = async (req, res, next) => {
     };
 
     // 🚀 STEP 1: START RUN (DO NOT USE call())
+    /*     const run = await client
+          .actor("apify/facebook-groups-scraper")
+          .call(input); // ✅ waits internally until done */
+
     const run = await client
-      .actor("apify/facebook-groups-scraper")
+      .actor(facebookActorId)
       .call(input); // ✅ waits internally until done
 
     const runId = run.id;
@@ -208,9 +215,9 @@ export const scrapeFacebookPosts = async (req, res, next) => {
 
     console.log(" item length", items.length, " items are , ", items);
 
-   const posts = (items || []).sort(
-  (a, b) => new Date(b.time || 0) - new Date(a.time || 0)
-);
+    const posts = (items || []).sort(
+      (a, b) => new Date(b.time || 0) - new Date(a.time || 0)
+    );
 
     // 🚀 STEP 4: CLEAN + SAVE (UNCHANGED)
 
@@ -358,9 +365,11 @@ export const scrapeInstagramPosts = async (req, res, next) => {
     startDate.setDate(startDate.getDate() - daysToUse);
     startDate.setHours(0, 0, 0, 0);
 
-    const client = new ApifyClient({
+    /* const client = new ApifyClient({
       token: process.env.APIFY_ACCESS_TOKEN,
-    });
+    }); */
+
+    const { client, instagramActorId } = await getApifyClientForAdmin(req.admin?.id);
 
     // ✅ DEFAULT FALLBACK (only change)
     const DEFAULT_HASHTAGS = [
@@ -395,8 +404,12 @@ export const scrapeInstagramPosts = async (req, res, next) => {
     };
 
     // ✅ use CALL (auto wait)
-    const run = await client
+    /* const run = await client
       .actor("apify/instagram-api-scraper")
+      .call(input); */
+
+    const run = await client
+      .actor(instagramActorId)
       .call(input);
 
     const { items } = await client
@@ -408,10 +421,10 @@ export const scrapeInstagramPosts = async (req, res, next) => {
     console.log(" items are ", items)
 
     const sortedItems = [...items].sort(
-  (a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0)
-);
+      (a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0)
+    );
 
-for (const p of sortedItems) {
+    for (const p of sortedItems) {
       try {
         const text = p.caption || "";
 

@@ -86,6 +86,8 @@ model Admin {
 
   sentEmails SentEmail[]
 
+  apifyConfigs ApifyConfig[] @relation("AdminApifyConfigs")
+
   createdJourneys              Journey[]                     @relation("JourneyCreator")
   journeyAiProviderCredentials JourneyAIProviderCredential[]
 
@@ -1923,4 +1925,26 @@ model CustomerDocument {
   @@index([customerId])
   @@index([uploadedById])
   @@index([createdAt])
+}
+
+model ApifyConfig {
+  id      String @id @default(uuid())
+  adminId String
+  admin   Admin  @relation("AdminApifyConfigs", fields: [adminId], references: [id], onDelete: Cascade)
+
+  name       String // label, e.g. "My main Apify account"
+  apiToken   String @db.Text // AES-256-GCM encrypted, never returned to the client
+  tokenLast4 String // for masked display (****abcd) without decrypting
+
+  facebookActorId  String @default("apify/facebook-groups-scraper")
+  instagramActorId String @default("apify/instagram-api-scraper")
+
+  isActive   Boolean   @default(true)
+  isDefault  Boolean   @default(false)
+  lastUsedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([adminId])
 }
