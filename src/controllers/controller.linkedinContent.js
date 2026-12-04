@@ -268,12 +268,33 @@ const toAiPost = (c) => ({
   subreddit: null,
 });
 
+const toAiItem = (c) => ({
+  title: (c.headline || c.jobTitle || "").slice(0, 120),
+  text: (c.text || c.headline || "").replace(/\n+/g, " ").trim().slice(0, 300),
+  source: "linkedin",
+  author: c.name || "unknown",
+  upvotes: c.likes || 0,
+  comments: c.comments || 0,
+  shares: c.shares || 0,
+  engagementScore: c.engagementScore || 0,
+  url: c.url,
+  externalLink: null,
+  preview: null,
+  subreddit: null,
+});
+
 const buildResponse = async (rows, query) => {
   const items = serializePosts(rows);
-  const aiInput = items
-    .filter((c) => c.contentType === "post" && c.text)
+  const posts = items.filter((c) => c.contentType === "post" && c.text);
+  const profiles = items.filter(
+    (c) => c.contentType === "profile" && (c.text || c.headline)
+  );
+
+  // Use posts if available; otherwise fall back to profile headlines/bios so insights never return empty
+  const aiInput = (posts.length > 0 ? posts : profiles)
     .slice(0, 20)
-    .map(toAiPost);
+    .map(toAiItem);
+
   const { insights, warning } = await getInsightsSafely({ query, posts: aiInput });
   return { success: true, items, insights, warning };
 };
