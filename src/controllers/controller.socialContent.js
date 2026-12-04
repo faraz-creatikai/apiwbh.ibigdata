@@ -538,7 +538,7 @@ export const saveMinedLeads = async (req, res, next) => {
       author: lead.author ?? null,
       authorId: lead.authorId ?? null,
       title: lead.title ?? null,
-      content: lead.content,
+      content: lead.content || lead.title || lead.url,
       url: lead.url,
       postContext: lead.postContext ?? null,
       postedAt: lead.postedAt ? new Date(lead.postedAt) : null,
