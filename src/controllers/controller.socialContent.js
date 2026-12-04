@@ -532,15 +532,22 @@ export const saveMinedLeads = async (req, res, next) => {
       });
     }
 
-    // 🔥 sanitize + normalize payload
+   // 🔥 sanitize + normalize payload
     const formattedLeads = leads.map((lead) => ({
       source: lead.source,
-      author: lead.author ?? null,
-      authorId: lead.authorId ?? null,
-      title: lead.title ?? null,
-      content: lead.content || lead.title || lead.url,
+      author: (lead.author || lead.name || "").trim() || null,
+      authorId: (lead.authorId || lead.externalId || "").trim() || null,
+      title: (lead.title || lead.headline || "").trim() || null,
+      content: (lead.content || lead.text || lead.headline || lead.url || "").trim(),
       url: lead.url,
-      postContext: lead.postContext ?? null,
+      postContext:
+        (
+          lead.postContext ||
+          [lead.company, lead.location].filter(Boolean).join(" · ") ||
+          lead.headline ||
+          lead.searchQuery ||
+          ""
+        ).trim() || null,
       postedAt: lead.postedAt ? new Date(lead.postedAt) : null,
     }));
 
