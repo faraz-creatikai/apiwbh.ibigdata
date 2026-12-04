@@ -1684,6 +1684,38 @@ model InstagramPost {
   @@index([createdAt])
 }
 
+model LinkedinContent {
+  id String @id @default(cuid())
+
+  contentType String // 'profile' | 'post', auto-detected from the actor's output
+  url         String  @unique // dedup key (profile URL or post URL)
+  externalId  String? // publicIdentifier (profile) or post id / urn (post)
+
+  name     String? // person name, or post author
+  headline String? @db.Text
+  text     String? @db.LongText // post body, or profile "about"
+  jobTitle String?
+  company  String?
+  location String?
+  photo    String? @db.Text
+
+  likes           Int @default(0)
+  comments        Int @default(0)
+  shares          Int @default(0)
+  engagementScore Int @default(0)
+
+  media    Json?
+  postedAt DateTime?
+
+  searchQuery String? // keyword / url that produced it
+  scrapedAt   DateTime @default(now())
+  source      String   @default("linkedin")
+
+  @@index([contentType])
+  @@index([company])
+  @@index([scrapedAt])
+}
+
 // Simple. No engagement noise. url is unique to prevent duplicate saves.
 
 model MinedLead {
@@ -1938,6 +1970,7 @@ model ApifyConfig {
 
   facebookActorId  String @default("apify/facebook-groups-scraper")
   instagramActorId String @default("apify/instagram-api-scraper")
+  linkedinActorId  String @default("harvestapi/linkedin-post-search")
 
   isActive   Boolean   @default(true)
   isDefault  Boolean   @default(false)

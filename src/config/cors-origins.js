@@ -18,9 +18,9 @@ export const ALLOWED_ORIGINS = [
   "https://autoflow-dj.vercel.app"
 ];
 
-export const clientUrl = "https://consult.ibigdata.in";
-export const serverUrl = "https://apiconsult.ibigdata.in";
+export const clientUrl = "https://domain.ibigdata.in";
+export const serverUrl = "https://apidomain.ibigdata.in";
 
-export const clientName = "consult";
+export const clientName = "domain";
 
 

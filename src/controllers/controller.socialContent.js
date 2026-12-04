@@ -582,6 +582,10 @@ export const saveMinedLeads = async (req, res, next) => {
       .filter((l) => l.source === "instagram")
       .map((l) => l.url);
 
+    const linkedinUrls = formattedLeads
+      .filter((l) => l.source === "linkedin")
+      .map((l) => l.url);
+
     if (facebookUrls.length > 0) {
       await prisma.facebookPost.deleteMany({
         where: {
@@ -594,6 +598,14 @@ export const saveMinedLeads = async (req, res, next) => {
       await prisma.instagramPost.deleteMany({
         where: {
           url: { in: instagramUrls },
+        },
+      });
+    }
+
+    if (linkedinUrls.length > 0) {
+      await prisma.linkedinContent.deleteMany({
+        where: {
+          url: { in: linkedinUrls },
         },
       });
     }

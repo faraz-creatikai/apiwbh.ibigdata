@@ -1,6 +1,7 @@
 import express from "express";
 import { protectRoute } from "../middlewares/auth.js";
 import { convertLeads, getFacebookPosts, getFacebookPostsByQuery, getInstagramPosts, getMinedLeads, getRedditPosts, saveMinedLeads, scrapeFacebookPosts, scrapeInstagramPosts } from "../controllers/controller.socialContent.js";
+import { getLinkedinContent, getLinkedinContentByQuery, scrapeLinkedinContent } from "../controllers/controller.linkedinContent.js";
 
 const socialContentRoutes = express.Router();
 
@@ -17,12 +18,19 @@ socialContentRoutes.get("/facebook/:query", getFacebookPostsByQuery);
 socialContentRoutes.post("/instagram/scrap-new",scrapeInstagramPosts);
 socialContentRoutes.get("/instagram", getInstagramPosts);
 
+//linkedin routes
+socialContentRoutes.post("/linkedin/scrap-new", scrapeLinkedinContent);
+socialContentRoutes.get("/linkedin", getLinkedinContent);
+socialContentRoutes.get("/linkedin/:query", getLinkedinContentByQuery);
+
 
 //saving mined leads 
 
 socialContentRoutes.post("/minedlead/save",saveMinedLeads);
 socialContentRoutes.get("/minedlead/get",getMinedLeads);
 socialContentRoutes.post("/minedlead/convert",convertLeads);
+
+
 
 
 export default socialContentRoutes;
