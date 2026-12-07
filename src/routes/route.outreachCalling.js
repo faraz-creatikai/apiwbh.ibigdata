@@ -1,0 +1,35 @@
+import express from "express";
+import { protectRoute } from "../middlewares/auth.js";
+import {
+  getCallingVoices,
+  createCallingAgent,
+  listCallingAgents,
+  updateCallingAgent,
+  deleteCallingAgent,
+  startOutreachCall,
+  listOutreachCalls,
+  getOutreachCallDetails,
+  handleOutreachWebhook,
+} from "../controllers/controller.outreachCalling.js";
+
+const outreachCallingRoutes = express.Router();
+
+// Public webhook endpoint (verified via x-api-key header)
+outreachCallingRoutes.post("/webhook", handleOutreachWebhook);
+
+// Protected CRM routes
+outreachCallingRoutes.use(protectRoute);
+
+// Voices & Agents
+outreachCallingRoutes.get("/voices", getCallingVoices);
+outreachCallingRoutes.post("/agents", createCallingAgent);
+outreachCallingRoutes.get("/agents", listCallingAgents);
+outreachCallingRoutes.patch("/agents/:id", updateCallingAgent);
+outreachCallingRoutes.delete("/agents/:id", deleteCallingAgent);
+
+// Calls & Logs
+outreachCallingRoutes.post("/calls/start", startOutreachCall);
+outreachCallingRoutes.get("/calls", listOutreachCalls);
+outreachCallingRoutes.get("/calls/:id", getOutreachCallDetails);
+
+export default outreachCallingRoutes;
