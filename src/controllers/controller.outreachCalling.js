@@ -27,6 +27,9 @@ export const createCallingAgent = async (req, res, next) => {
       llmModel,
       greetingMessage,
       systemPrompt,
+      maxCallDurationSec,
+      transferNumber,
+      transferAfterSec,
     } = req.body;
 
     if (!name || !systemPrompt) {
@@ -42,6 +45,10 @@ export const createCallingAgent = async (req, res, next) => {
       llmModel,
       greetingMessage,
       systemPrompt,
+      // call control (blank/undefined = feature off; validated by the Outreach server)
+      maxCallDurationSec,
+      transferNumber,
+      transferAfterSec,
     });
 
     res.status(201).json({ success: true, data: result.data });
