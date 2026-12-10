@@ -1,6 +1,7 @@
 import prisma from "../config/prismaClient.js";
 import ApiError from "../utils/ApiError.js";
 import { outreachCalling } from "../utils/outreachCallingClient.js";
+import { processOutreachCallWebhook } from "../utils/outreachCallWebhook.js";
 
 const seesAll = (a) => a.isSuperAdmin || a.role === "administrator";
 
@@ -181,6 +182,66 @@ export const getOutreachCallDetails = async (req, res, next) => {
   }
 };
 
+
+// POST /api/outreach-calling/webhook (Public callback from Outreach Calling server)
+/* export const handleOutreachWebhook = async (req, res) => {
+  try {
+    const incomingKey = req.headers["x-api-key"];
+    if (
+      process.env.OUTREACH_TENANT_KEY &&
+      incomingKey !== process.env.OUTREACH_TENANT_KEY
+    ) {
+      return res.status(401).json({ success: false, message: "Unauthorized webhook" });
+    }
+
+    console.log("[Outreach Webhook] RECEIVED:", JSON.stringify(req.body, null, 2));
+
+    const {
+      event,
+      callId,
+      externalCustomerId,
+      externalCallId,
+      tenantId,
+      status,
+      mode,
+      durationSec,
+      transcript,
+      summary,
+      recordingUrl,
+      notes,
+      estimatedCostInr,
+      recipientName,
+      recipientPhone,
+      initiatedByAdminId,
+      initiatedByAdminName,
+      batchId,
+      batchName,
+      agentId,
+      agent,
+      createdAt,
+      updatedAt,
+    } = req.body;
+
+    // Optional: auto-log a follow-up note on the Customer when call completes
+    // if (event === "call.completed" && externalCustomerId && Array.isArray(transcript)) { ... }
+
+    return res.json({ success: true });
+  } catch (err) {
+    console.error("[Outreach Webhook Error]:", err.message);
+    return res.status(500).json({ success: false });
+  }
+}; */
+
+
+
+// =====================================================================================
+// controllers/controller.outreachCalling.js
+// 1) ADD this import at the top:
+//      import { processOutreachCallWebhook } from "../utils/outreachCallWebhook.js";
+// 2) REPLACE your existing handleOutreachWebhook with the one below.
+// 3) ADD the three new controllers (settings + logs) at the bottom of the file.
+// =====================================================================================
+
 // POST /api/outreach-calling/webhook (Public callback from Outreach Calling server)
 export const handleOutreachWebhook = async (req, res) => {
   try {
@@ -192,24 +253,145 @@ export const handleOutreachWebhook = async (req, res) => {
       return res.status(401).json({ success: false, message: "Unauthorized webhook" });
     }
 
-    const {
-      event,
-      callId,
-      externalCustomerId,
-      status,
-      durationSec,
-      transcript,
-      estimatedCostInr,
-    } = req.body;
+    console.log("[Outreach Webhook] RECEIVED:", JSON.stringify(req.body, null, 2));
 
-    console.log(`[Outreach Webhook] ${event} | callId=${callId} | status=${status} | duration=${durationSec}s`);
+    // Answer immediately (the calling server must not wait for AI / WhatsApp / email), then work in the background
+    res.json({ success: true });
 
-    // Optional: auto-log a follow-up note on the Customer when call completes
-    // if (event === "call.completed" && externalCustomerId && Array.isArray(transcript)) { ... }
-
-    return res.json({ success: true });
+    processOutreachCallWebhook(req.body).catch((err) =>
+      console.error("[Outreach Webhook] processing error:", err.message)
+    );
   } catch (err) {
     console.error("[Outreach Webhook Error]:", err.message);
-    return res.status(500).json({ success: false });
+    if (!res.headersSent) return res.status(500).json({ success: false });
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Per-admin webhook settings (what to send after a call, on which channel)
+// ---------------------------------------------------------------------------
+const WEBHOOK_OUTCOMES = ["NO_ANSWER", "NO_CONVERSATION", "CONVERSATION", "INTERESTED", "CALLBACK", "NOT_INTERESTED"];
+
+const DEFAULT_WEBHOOK_SETTING = {
+  isEnabled: false,
+  whatsappBaileysEnabled: false,
+  whatsappMetaEnabled: false,
+  emailEnabled: false,
+  useAi: false,
+  minDurationSec: 20,
+  minCallerTurns: 2,
+  rules: [],
+};
+
+// GET /api/outreach-calling/webhook-settings
+export const getWebhookSettings = async (req, res, next) => {
+  try {
+    const setting = await prisma.outreachCallWebhookSetting.findUnique({
+      where: { adminId: req.admin.id },
+      include: {
+        rules: {
+          include: {
+            whatsappBaileysTemplate: { select: { id: true, name: true, status: true } },
+            whatsappMetaTemplate: { select: { id: true, name: true, status: true } },
+            emailTemplate: { select: { id: true, name: true, status: true } },
+          },
+        },
+      },
+    });
+    res.json({
+      success: true,
+      data: setting || { adminId: req.admin.id, ...DEFAULT_WEBHOOK_SETTING },
+      outcomes: WEBHOOK_OUTCOMES,
+    });
+  } catch (err) {
+    fail(err, next);
+  }
+};
+
+// PUT /api/outreach-calling/webhook-settings
+// body: { isEnabled, whatsappBaileysEnabled, whatsappMetaEnabled, emailEnabled, useAi, minDurationSec, minCallerTurns,
+//         rules: [{ outcome, whatsappBaileysTemplateId, whatsappMetaTemplateId, emailTemplateId }] }
+export const saveWebhookSettings = async (req, res, next) => {
+  try {
+    const adminId = req.admin.id;
+    const b = req.body || {};
+    const rules = Array.isArray(b.rules) ? b.rules : [];
+
+    const seen = new Set();
+    for (const r of rules) {
+      if (!WEBHOOK_OUTCOMES.includes(r.outcome)) {
+        return next(new ApiError(400, `Invalid outcome: ${r.outcome}`));
+      }
+      if (seen.has(r.outcome)) return next(new ApiError(400, `Duplicate rule for outcome ${r.outcome}`));
+      seen.add(r.outcome);
+    }
+
+    // templates must exist and be of the right type
+    const checkTemplate = async (id, type) => {
+      if (!id) return null;
+      const t = await prisma.template.findUnique({ where: { id }, select: { id: true, type: true } });
+      if (!t) throw new ApiError(404, `Template not found: ${id}`);
+      if (String(t.type).toLowerCase() !== type) throw new ApiError(400, `Template ${id} is not a ${type} template`);
+      return t.id;
+    };
+    const cleanRules = [];
+    for (const r of rules) {
+      cleanRules.push({
+        outcome: r.outcome,
+        whatsappBaileysTemplateId: await checkTemplate(r.whatsappBaileysTemplateId, "whatsapp"),
+        whatsappMetaTemplateId: await checkTemplate(r.whatsappMetaTemplateId, "whatsapp"),
+        emailTemplateId: await checkTemplate(r.emailTemplateId, "email"),
+      });
+    }
+
+    // Meta channel needs a connected official WhatsApp account
+    if (b.whatsappMetaEnabled) {
+      const metaCfg = await prisma.whatsAppMetaConfig.findUnique({ where: { adminId } });
+      if (!metaCfg) return next(new ApiError(400, "Connect the official WhatsApp (Meta) account before enabling this channel"));
+    }
+
+    const data = {
+      isEnabled: !!b.isEnabled,
+      whatsappBaileysEnabled: !!b.whatsappBaileysEnabled,
+      whatsappMetaEnabled: !!b.whatsappMetaEnabled,
+      emailEnabled: !!b.emailEnabled,
+      useAi: !!b.useAi,
+      minDurationSec: Math.max(0, parseInt(b.minDurationSec ?? 20, 10) || 0),
+      minCallerTurns: Math.max(0, parseInt(b.minCallerTurns ?? 2, 10) || 0),
+    };
+
+    const saved = await prisma.$transaction(async (tx) => {
+      const setting = await tx.outreachCallWebhookSetting.upsert({
+        where: { adminId },
+        update: data,
+        create: { adminId, ...data },
+      });
+      await tx.outreachCallWebhookRule.deleteMany({ where: { settingId: setting.id } });
+      if (cleanRules.length) {
+        await tx.outreachCallWebhookRule.createMany({
+          data: cleanRules.map((r) => ({ ...r, settingId: setting.id })),
+        });
+      }
+      return tx.outreachCallWebhookSetting.findUnique({ where: { id: setting.id }, include: { rules: true } });
+    });
+
+    res.json({ success: true, data: saved });
+  } catch (err) {
+    fail(err, next);
+  }
+};
+
+// GET /api/outreach-calling/webhook-logs?limit=50
+export const listWebhookLogs = async (req, res, next) => {
+  try {
+    const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 50));
+    const logs = await prisma.outreachCallWebhookLog.findMany({
+      where: { adminId: req.admin.id },
+      orderBy: { createdAt: "desc" },
+      take: limit,
+    });
+    res.json({ success: true, data: logs });
+  } catch (err) {
+    fail(err, next);
   }
 };

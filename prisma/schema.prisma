@@ -88,6 +88,9 @@ model Admin {
 
   apifyConfigs ApifyConfig[] @relation("AdminApifyConfigs")
 
+  outreachWebhookSetting OutreachCallWebhookSetting? @relation("AdminOutreachWebhookSetting")
+  outreachWebhookLogs    OutreachCallWebhookLog[]    @relation("AdminOutreachWebhookLogs")
+
   createdJourneys              Journey[]                     @relation("JourneyCreator")
   journeyAiProviderCredentials JourneyAIProviderCredential[]
 
@@ -1011,6 +1014,10 @@ model Template {
   category            String?            @default("") // free-text grouping, e.g. "marketing" / "reminder" — just metadata
   emailCampaigns      OutreachCampaign[] @relation("CampaignEmailTemplate")
   whatsappCampaigns   OutreachCampaign[] @relation("CampaignWhatsappTemplate")
+
+  webhookBaileysRules OutreachCallWebhookRule[] @relation("RuleBaileysTemplate")
+  webhookMetaRules    OutreachCallWebhookRule[] @relation("RuleMetaTemplate")
+  webhookEmailRules   OutreachCallWebhookRule[] @relation("RuleEmailTemplate")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1980,4 +1987,75 @@ model ApifyConfig {
   updatedAt DateTime @updatedAt
 
   @@index([adminId])
+}
+
+// =====================================================================================
+//  OUTREACH CALLING WEBHOOK SCHEMAS
+// =====================================================================================
+
+// One row per admin: that admin's own call-webhook settings
+model OutreachCallWebhookSetting {
+  id      String @id @default(uuid())
+  adminId String @unique
+  admin   Admin  @relation("AdminOutreachWebhookSetting", fields: [adminId], references: [id], onDelete: Cascade)
+
+  isEnabled Boolean @default(false) // master switch
+
+  // Channel switches: independent, any combination can be on at the same time
+  whatsappBaileysEnabled Boolean @default(false) // linked WhatsApp (Baileys)
+  whatsappMetaEnabled    Boolean @default(false) // official WhatsApp (Meta, approved templates only)
+  emailEnabled           Boolean @default(false)
+
+  useAi          Boolean @default(false) // AI reads the transcript: classifies the outcome + fills template variables
+  minDurationSec Int     @default(20) // shorter answered calls count as NO_CONVERSATION
+  minCallerTurns Int     @default(2) // fewer caller replies than this count as NO_CONVERSATION
+
+  rules OutreachCallWebhookRule[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// What to send for each call outcome. A rule with both templates empty = "send nothing for this outcome".
+// outcome: NO_ANSWER | NO_CONVERSATION | CONVERSATION | INTERESTED | CALLBACK | NOT_INTERESTED
+model OutreachCallWebhookRule {
+  id        String                     @id @default(uuid())
+  settingId String
+  setting   OutreachCallWebhookSetting @relation(fields: [settingId], references: [id], onDelete: Cascade)
+
+  outcome String
+
+  // one template per channel (a Meta template must be APPROVED by Meta; Baileys / email templates are free-form)
+  whatsappBaileysTemplateId String?
+  whatsappBaileysTemplate   Template? @relation("RuleBaileysTemplate", fields: [whatsappBaileysTemplateId], references: [id], onDelete: SetNull)
+  whatsappMetaTemplateId    String?
+  whatsappMetaTemplate      Template? @relation("RuleMetaTemplate", fields: [whatsappMetaTemplateId], references: [id], onDelete: SetNull)
+  emailTemplateId           String?
+  emailTemplate             Template? @relation("RuleEmailTemplate", fields: [emailTemplateId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([settingId, outcome])
+}
+
+// Audit + duplicate protection: one row per (call, channel). The unique key stops a retried webhook from sending twice.
+model OutreachCallWebhookLog {
+  id         String  @id @default(uuid())
+  adminId    String
+  admin      Admin   @relation("AdminOutreachWebhookLogs", fields: [adminId], references: [id], onDelete: Cascade)
+  callId     String
+  customerId String?
+  channel    String // whatsapp_baileys | whatsapp_meta | email
+  outcome    String
+  provider   String? // baileys | meta | smtp
+  status     String // processing | sent | failed
+  error      String? @db.Text
+  aiUsed     Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([callId, channel])
+  @@index([adminId, createdAt])
 }

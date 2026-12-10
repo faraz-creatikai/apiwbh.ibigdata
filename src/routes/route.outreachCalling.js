@@ -10,6 +10,9 @@ import {
   listOutreachCalls,
   getOutreachCallDetails,
   handleOutreachWebhook,
+  getWebhookSettings,
+  saveWebhookSettings,
+  listWebhookLogs,
 } from "../controllers/controller.outreachCalling.js";
 
 const outreachCallingRoutes = express.Router();
@@ -31,5 +34,11 @@ outreachCallingRoutes.delete("/agents/:id", deleteCallingAgent);
 outreachCallingRoutes.post("/calls/start", startOutreachCall);
 outreachCallingRoutes.get("/calls", listOutreachCalls);
 outreachCallingRoutes.get("/calls/:id", getOutreachCallDetails);
+
+
+// Call webhook settings (per admin) + what was sent  (NEW)
+outreachCallingRoutes.get("/webhook-settings", getWebhookSettings);
+outreachCallingRoutes.put("/webhook-settings", saveWebhookSettings);
+outreachCallingRoutes.get("/webhook-logs", listWebhookLogs);
 
 export default outreachCallingRoutes;
