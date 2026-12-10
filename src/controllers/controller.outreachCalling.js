@@ -395,3 +395,35 @@ export const listWebhookLogs = async (req, res, next) => {
     fail(err, next);
   }
 };
+
+
+
+
+//incoming call forwarding settings
+
+
+// GET /api/outreach-calling/incoming-forward
+export const getIncomingForward = async (_req, res, next) => {
+  try {
+    const result = await outreachCalling.getIncomingForward();
+    res.json({ success: true, data: result.data });
+  } catch (err) {
+    fail(err, next);
+  }
+};
+
+// PUT /api/outreach-calling/incoming-forward   body: { forwardNumber: "+919876543210" }  ("" = off)
+export const saveIncomingForward = async (req, res, next) => {
+  try {
+    if (!seesAll(req.admin)) {
+      return next(new ApiError(403, "Only administrators can change the incoming forward number"));
+    }
+    if (req.body?.forwardNumber === undefined) {
+      return next(new ApiError(400, "forwardNumber is required (send an empty string to turn forwarding off)"));
+    }
+    const result = await outreachCalling.saveIncomingForward({ forwardNumber: req.body.forwardNumber });
+    res.json({ success: true, data: result.data });
+  } catch (err) {
+    fail(err, next);
+  }
+};

@@ -63,4 +63,12 @@ export const outreachCalling = {
     return outreachFetch(`/api/calls${qs ? `?${qs}` : ""}`);
   },
   getCall: (id) => outreachFetch(`/api/calls/${id}`),
+
+  // Incoming call forwarding
+  getIncomingForward: () => outreachFetch("/api/incoming-forward"),
+  saveIncomingForward: (payload) =>
+    outreachFetch("/api/incoming-forward", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
 };
