@@ -66,9 +66,22 @@ export const outreachCalling = {
 
   // Incoming call forwarding
   getIncomingForward: () => outreachFetch("/api/incoming-forward"),
-  saveIncomingForward: (payload) =>
+  createIncomingForward: (payload) =>
     outreachFetch("/api/incoming-forward", {
-      method: "PUT",
+      method: "POST",
       body: JSON.stringify(payload),
     }),
+  updateIncomingForward: (id, payload) =>
+    outreachFetch(`/api/incoming-forward/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteIncomingForward: (id) =>
+    outreachFetch(`/api/incoming-forward/${id}`, { method: "DELETE" }),
+  listIncomingForwardLogs: (params = {}) => {
+    const qs = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== "")
+    ).toString();
+    return outreachFetch(`/api/incoming-forward/logs${qs ? `?${qs}` : ""}`);
+  },
 };

@@ -14,7 +14,10 @@ import {
   saveWebhookSettings,
   listWebhookLogs,
   getIncomingForward,
-  saveIncomingForward,
+  listIncomingForwardLogs,
+  createIncomingForward,
+  updateIncomingForward,
+  deleteIncomingForward,
 } from "../controllers/controller.outreachCalling.js";
 
 const outreachCallingRoutes = express.Router();
@@ -43,8 +46,12 @@ outreachCallingRoutes.get("/webhook-settings", getWebhookSettings);
 outreachCallingRoutes.put("/webhook-settings", saveWebhookSettings);
 outreachCallingRoutes.get("/webhook-logs", listWebhookLogs);
 
+
 // Incoming call forwarding
 outreachCallingRoutes.get("/incoming-forward", getIncomingForward);
-outreachCallingRoutes.put("/incoming-forward", saveIncomingForward);
+outreachCallingRoutes.get("/incoming-forward/logs", listIncomingForwardLogs);
+outreachCallingRoutes.post("/incoming-forward", createIncomingForward);
+outreachCallingRoutes.patch("/incoming-forward/:id", updateIncomingForward);
+outreachCallingRoutes.delete("/incoming-forward/:id", deleteIncomingForward);
 
 export default outreachCallingRoutes;

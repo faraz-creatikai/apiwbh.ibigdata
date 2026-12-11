@@ -412,16 +412,55 @@ export const getIncomingForward = async (_req, res, next) => {
   }
 };
 
-// PUT /api/outreach-calling/incoming-forward   body: { forwardNumber: "+919876543210" }  ("" = off)
-export const saveIncomingForward = async (req, res, next) => {
+const adminOnlyError = (req) =>
+  seesAll(req.admin) ? null : new ApiError(403, "Unauthorized");
+
+// POST /api/outreach-calling/incoming-forward   body: { name, number, isActive? }
+export const createIncomingForward = async (req, res, next) => {
   try {
-    if (!seesAll(req.admin)) {
-      return next(new ApiError(403, "Only administrators can change the incoming forward number"));
+    const denied = adminOnlyError(req);
+    if (denied) return next(denied);
+    const { name, number, isActive } = req.body || {};
+    const result = await outreachCalling.createIncomingForward({ name, number, isActive: !!isActive });
+    res.status(201).json({ success: true, data: result.data });
+  } catch (err) {
+    fail(err, next);
+  }
+};
+
+// PATCH /api/outreach-calling/incoming-forward/:id   body: { name?, number?, isActive? }
+export const updateIncomingForward = async (req, res, next) => {
+  try {
+    const denied = adminOnlyError(req);
+    if (denied) return next(denied);
+    const payload = {};
+    for (const k of ["name", "number", "isActive"]) {
+      if (req.body?.[k] !== undefined) payload[k] = req.body[k];
     }
-    if (req.body?.forwardNumber === undefined) {
-      return next(new ApiError(400, "forwardNumber is required (send an empty string to turn forwarding off)"));
-    }
-    const result = await outreachCalling.saveIncomingForward({ forwardNumber: req.body.forwardNumber });
+    const result = await outreachCalling.updateIncomingForward(req.params.id, payload);
+    res.json({ success: true, data: result.data });
+  } catch (err) {
+    fail(err, next);
+  }
+};
+
+// DELETE /api/outreach-calling/incoming-forward/:id
+export const deleteIncomingForward = async (req, res, next) => {
+  try {
+    const denied = adminOnlyError(req);
+    if (denied) return next(denied);
+    await outreachCalling.deleteIncomingForward(req.params.id);
+    res.json({ success: true, message: "Number deleted" });
+  } catch (err) {
+    fail(err, next);
+  }
+};
+
+// GET /api/outreach-calling/incoming-forward/logs?limit=50
+export const listIncomingForwardLogs = async (req, res, next) => {
+  try {
+    const { limit } = req.query;
+    const result = await outreachCalling.listIncomingForwardLogs({ ...(limit && { limit }) });
     res.json({ success: true, data: result.data });
   } catch (err) {
     fail(err, next);
