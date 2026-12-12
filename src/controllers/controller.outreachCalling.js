@@ -166,6 +166,33 @@ export const listOutreachCalls = async (req, res, next) => {
   }
 };
 
+// GET /api/outreach-calling/calls/report
+export const getOutreachCallReport = async (req, res, next) => {
+  try {
+    const { page, limit, startDate, endDate, status, sortOrder, agentId, mode, search, customerId, batchId } = req.query;
+
+    const result = await outreachCalling.getCallReport({
+      // Non-admin users only see calls initiated by themselves
+      ...(!seesAll(req.admin) && { initiatedByAdminId: req.admin.id }),
+      ...(customerId && { externalCustomerId: customerId }),
+      ...(batchId && { batchId }),
+      ...(page && { page }),
+      ...(limit && { limit }),
+      ...(startDate && { startDate }),
+      ...(endDate && { endDate }),
+      ...(status && { status }),
+      ...(sortOrder && { sortOrder }),
+      ...(agentId && { agentId }),
+      ...(mode && { mode }),
+      ...(search && { search }),
+    });
+
+    res.json(result);
+  } catch (err) {
+    fail(err, next);
+  }
+};
+
 // GET /api/outreach-calling/calls/:id
 export const getOutreachCallDetails = async (req, res, next) => {
   try {

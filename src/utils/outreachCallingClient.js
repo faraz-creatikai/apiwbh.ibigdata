@@ -63,6 +63,12 @@ export const outreachCalling = {
     return outreachFetch(`/api/calls${qs ? `?${qs}` : ""}`);
   },
   getCall: (id) => outreachFetch(`/api/calls/${id}`),
+  getCallReport: (params = {}) => {
+    const qs = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== "")
+    ).toString();
+    return outreachFetch(`/api/calls/report${qs ? `?${qs}` : ""}`);
+  },
 
   // Incoming call forwarding
   getIncomingForward: () => outreachFetch("/api/incoming-forward"),

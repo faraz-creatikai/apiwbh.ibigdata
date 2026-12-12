@@ -18,6 +18,7 @@ import {
   createIncomingForward,
   updateIncomingForward,
   deleteIncomingForward,
+  getOutreachCallReport,
 } from "../controllers/controller.outreachCalling.js";
 
 const outreachCallingRoutes = express.Router();
@@ -39,6 +40,7 @@ outreachCallingRoutes.delete("/agents/:id", deleteCallingAgent);
 outreachCallingRoutes.post("/calls/start", startOutreachCall);
 outreachCallingRoutes.get("/calls", listOutreachCalls);
 outreachCallingRoutes.get("/calls/:id", getOutreachCallDetails);
+outreachCallingRoutes.get("/calls/report", getOutreachCallReport);
 
 
 // Call webhook settings (per admin) + what was sent  (NEW)
