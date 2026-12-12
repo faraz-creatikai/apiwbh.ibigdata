@@ -39,8 +39,9 @@ outreachCallingRoutes.delete("/agents/:id", deleteCallingAgent);
 // Calls & Logs
 outreachCallingRoutes.post("/calls/start", startOutreachCall);
 outreachCallingRoutes.get("/calls", listOutreachCalls);
-outreachCallingRoutes.get("/calls/:id", getOutreachCallDetails);
 outreachCallingRoutes.get("/calls/report", getOutreachCallReport);
+outreachCallingRoutes.get("/calls/:id", getOutreachCallDetails);
+
 
 
 // Call webhook settings (per admin) + what was sent  (NEW)
