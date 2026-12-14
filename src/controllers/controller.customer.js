@@ -1980,16 +1980,12 @@ export const deleteCustomer = async (req, res, next) => {
     const admin = req.admin;
     const { id } = req.params;
 
+    if (typeof id !== "string" || id.trim().length === 0) {
+      return next(new ApiError(400, "Valid customer ID is required"));
+    }
+
     const existing = await prisma.customer.findUnique({ where: { id } });
     if (!existing) return next(new ApiError(404, "Customer not found"));
-
-    /*     if (admin.role !== "administrator") {
-          if (existing.ClientId !== admin.clientId) {
-            return next(
-              new ApiError(403, "You cannot delete another company's customer")
-            );
-          }
-        } */
 
     if (
       admin.role === "user" &&
@@ -2024,7 +2020,8 @@ export const deleteCustomer = async (req, res, next) => {
     await prisma.customer.delete({ where: { id } });
 
     logActivity({
-      req, admin,
+      req,
+      admin,
       action: "delete",
       entity: "customer",
       entityId: id,
@@ -2310,28 +2307,33 @@ export const deleteAllCustomers = async (req, res, next) => {
     const { customerIds } = req.body;
 
     // Normalize IDs (string → array)
-    let ids = customerIds;
-    if (typeof ids === "string") {
+    let rawIds = customerIds;
+    if (typeof rawIds === "string") {
       try {
-        ids = JSON.parse(ids);
+        rawIds = JSON.parse(rawIds);
       } catch {
-        ids = [];
+        rawIds = [];
       }
     }
-    if (!Array.isArray(ids)) ids = [];
 
-    let customersToDelete = [];
+    // Strict sanitization: only unique, non-empty string IDs allowed
+    const ids = Array.isArray(rawIds)
+      ? [...new Set(rawIds.filter((id) => typeof id === "string" && id.trim().length > 0))]
+      : [];
 
-    if (ids.length > 0) {
-      customersToDelete = await prisma.customer.findMany({
-        where: { id: { in: ids } },
-      });
-      if (customersToDelete.length === 0)
-        return next(new ApiError(404, "No valid customers found"));
-    } else {
-      customersToDelete = await prisma.customer.findMany();
-      if (customersToDelete.length === 0)
-        return next(new ApiError(404, "No customers found to delete"));
+    // HARD GUARD: Never allow empty/missing customerIds to delete all records
+    if (ids.length === 0) {
+      return next(
+        new ApiError(400, "customerIds is required and must contain at least one valid ID")
+      );
+    }
+
+    const customersToDelete = await prisma.customer.findMany({
+      where: { id: { in: ids } },
+    });
+
+    if (customersToDelete.length === 0) {
+      return next(new ApiError(404, "No valid customers found"));
     }
 
     const deletions = [];
@@ -2366,38 +2368,36 @@ export const deleteAllCustomers = async (req, res, next) => {
     const targetCustomerIds = customersToDelete.map((c) => c.id);
     await cleanupCustomerDocuments(targetCustomerIds);
 
-    // ======================================================
-    // ✔ CORRECT FIX — delete Followups only
-    // ======================================================
-    if (ids.length > 0) {
-      await prisma.followup.deleteMany({
-        where: { customerId: { in: ids } },
-      });
-    } else {
-      await prisma.followup.deleteMany({});
-    }
+    // Delete Followups strictly for the verified targetCustomerIds
+    await prisma.followup.deleteMany({
+      where: { customerId: { in: targetCustomerIds } },
+    });
 
-    // Delete customers
-    if (ids.length > 0) {
-      await prisma.customer.deleteMany({ where: { id: { in: ids } } });
-    } else {
-      await prisma.customer.deleteMany({});
-    }
+    // Delete Customers strictly for the verified targetCustomerIds
+    await prisma.customer.deleteMany({
+      where: { id: { in: targetCustomerIds } },
+    });
+
+    logActivity({
+      req,
+      admin,
+      action: "bulk_delete",
+      entity: "customer",
+      entityName: `${targetCustomerIds.length} customers`,
+      meta: { deletedCount: targetCustomerIds.length, deletedCustomerIds: targetCustomerIds },
+    });
 
     res.status(200).json({
       success: true,
-      message:
-        ids.length > 0
-          ? "Selected customers deleted successfully"
-          : "All customers deleted successfully",
-      deletedCustomerIds:
-        ids.length > 0 ? ids : customersToDelete.map((c) => c.id),
+      message: "Selected customers deleted successfully",
+      deletedCustomerIds: targetCustomerIds,
     });
   } catch (error) {
     console.error("❌ DeleteAllCustomers Error:", error);
     next(new ApiError(500, error.message));
   }
 };
+
 
 
 
