@@ -762,7 +762,9 @@ export const verifyMetaTemplate = async (req, res, next) => {
     }
 };
 
-
+const isMetaPreviewUrl = (url) =>
+    typeof url === "string" &&
+    /https?:\/\/[^/]*(scontent|whatsapp\.net|fbcdn\.net|fbsbx\.com)/i.test(url);
 
 const DEFAULT_MIME = {
     image: "image/jpeg",
@@ -771,12 +773,39 @@ const DEFAULT_MIME = {
 };
 
 export const uploadMetaSampleToMediaId = async (sampleUrl, fmt, config, fileName = "file") => {
-    const dlRes = await fetch(sampleUrl);
+    const fetchOpts = {
+        headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Accept": "*/*",
+        },
+    };
+
+    let dlRes = await fetch(sampleUrl, fetchOpts);
+
+    // Retry once with Meta Bearer token in case the handle requires auth
     if (!dlRes.ok) {
-        throw new Error(`Could not fetch Meta sample ${fmt} (HTTP ${dlRes.status}).`);
+        dlRes = await fetch(sampleUrl, {
+            headers: {
+                ...fetchOpts.headers,
+                Authorization: `Bearer ${config.accessToken}`,
+            },
+        });
     }
 
-    const mimeType = dlRes.headers.get("content-type")?.split(";")[0]?.trim() || DEFAULT_MIME[fmt] || "application/octet-stream";
+    if (!dlRes.ok) {
+        console.error("❌ Meta sample download failed:", {
+            status: dlRes.status,
+            sampleUrl,
+        });
+        throw new Error(
+            `Meta's sample ${fmt} URL returned HTTP ${dlRes.status}. Please upload or provide a public headerMediaUrl for this template.`
+        );
+    }
+
+    const mimeType =
+        dlRes.headers.get("content-type")?.split(";")[0]?.trim() ||
+        DEFAULT_MIME[fmt] ||
+        "application/octet-stream";
     const buffer = await dlRes.arrayBuffer();
 
     const form = new FormData();
@@ -797,7 +826,6 @@ export const uploadMetaSampleToMediaId = async (sampleUrl, fmt, config, fileName
 
     return upData.id;
 };
-
 
 
 
@@ -856,9 +884,11 @@ export const sendMetaTemplateMessage = async (req, res, next) => {
 
             if (["IMAGE", "VIDEO", "DOCUMENT"].includes(fmt)) {
                 const lowerFmt = fmt.toLowerCase();
-                const publicLink =
+
+                const rawLink =
                     headerMediaUrl ||
                     (crmTemplate ? getFirstMediaUrl(crmTemplate.whatsappImage) : null);
+                const publicLink = rawLink && !isMetaPreviewUrl(rawLink) ? rawLink : null;
                 const fileName = crmTemplate?.whatsappFileName || "Document";
 
                 let mediaObj = null;

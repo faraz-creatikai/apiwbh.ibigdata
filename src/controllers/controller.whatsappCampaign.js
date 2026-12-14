@@ -140,9 +140,10 @@ export const startCampaign = async (req, res, next) => {
             if (publicLink) {
                 mediaObj = { link: publicLink };
             } else if (isMetaOnly) {
+                // Prefer the fresh sample URL from Meta over a potentially expired DB preview URL
                 const sampleUrl =
-                    (rawLink && isMetaPreviewUrl(rawLink) ? rawLink : null) ||
-                    headerDef.example?.header_handle?.[0];
+                    headerDef.example?.header_handle?.[0] ||
+                    (rawLink && isMetaPreviewUrl(rawLink) ? rawLink : null);
 
                 if (!sampleUrl || !sampleUrl.startsWith("http")) {
                     return next(
