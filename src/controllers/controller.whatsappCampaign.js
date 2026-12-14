@@ -222,6 +222,15 @@ export const getMetaOverviewStats = async (req, res, next) => {
 // ==========================================
 // 6. GET SINGLE CAMPAIGN INSIGHTS (DETAILED)
 // ==========================================
+const defaultStatusMessage = (status) => {
+    const s = String(status || "").toLowerCase();
+    if (s === "read") return "Message read by recipient";
+    if (s === "delivered") return "Delivered to recipient's device";
+    if (s === "sent") return "Accepted by Meta, awaiting delivery";
+    if (s === "failed") return "Message failed to deliver";
+    return "Status pending";
+};
+
 export const getCampaignInsights = async (req, res, next) => {
     try {
         const adminId = req.admin.id;
@@ -253,6 +262,7 @@ export const getCampaignInsights = async (req, res, next) => {
                     phoneKey: true,
                     waId: true,
                     status: true,
+                    statusReason: true,
                     timestamp: true,
                 },
                 orderBy: { timestamp: "desc" },
@@ -282,6 +292,7 @@ export const getCampaignInsights = async (req, res, next) => {
             phoneKey: m.phoneKey,
             customerName: customerNameByPhoneKey.get(m.phoneKey) || "Customer",
             status: m.status,
+            statusMessage: m.statusReason || defaultStatusMessage(m.status),
             timestamp: m.timestamp,
         }));
 
@@ -333,7 +344,6 @@ export const getCampaignInsights = async (req, res, next) => {
         next(new ApiError(500, "Failed to load campaign insights"));
     }
 };
-
 // ==========================================
 // 3. START CAMPAIGN (EXECUTE SESSION)
 // ==========================================

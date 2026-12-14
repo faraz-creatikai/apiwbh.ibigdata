@@ -185,6 +185,7 @@ export const receiveWhatsAppMessage = async (req, res) => {
 
         const adminId = config.adminId;
 
+
         // ------------------------------------------------
         // A. Handle Status Updates (Sent, Delivered, Read, Failed)
         // ------------------------------------------------
@@ -192,10 +193,19 @@ export const receiveWhatsAppMessage = async (req, res) => {
             for (const statusObj of changes.statuses) {
                 const waId = statusObj.id;
                 const status = statusObj.status;
+                const firstError = Array.isArray(statusObj.errors) ? statusObj.errors[0] : null;
+                const statusReason =
+                    status === "failed"
+                        ? firstError?.message ||
+                        firstError?.title ||
+                        firstError?.error_data?.details ||
+                        "Message delivery failed"
+                        : null;
 
                 console.log("📩 [META STATUS]", {
                     to: statusObj.recipient_id,
                     status,
+                    reason: statusReason,
                     errors: statusObj.errors || null
                 });
 
@@ -204,14 +214,27 @@ export const receiveWhatsAppMessage = async (req, res) => {
                 });
 
                 if (existingMsg) {
+                    const statusChanged = existingMsg.status !== status;
+
                     await prisma.whatsAppMessage.update({
                         where: { id: existingMsg.id },
-                        data: { status }
+                        data: {
+                            status,
+                            statusReason
+                        }
                     });
 
-                    // 🛑 CAMPAIGN ANALYTICS: Increment session metrics
-                    if (existingMsg.campaignSessionId) {
-                        const metricField = status === "delivered" ? "delivered" : (status === "read" ? "read" : (status === "failed" ? "failed" : null));
+                    // 🛑 CAMPAIGN ANALYTICS: Increment session metrics only once per status change
+                    if (existingMsg.campaignSessionId && statusChanged) {
+                        const metricField =
+                            status === "delivered"
+                                ? "delivered"
+                                : status === "read"
+                                    ? "read"
+                                    : status === "failed"
+                                        ? "failed"
+                                        : null;
+
                         if (metricField) {
                             await prisma.whatsAppCampaignSession.update({
                                 where: { id: existingMsg.campaignSessionId },
@@ -220,7 +243,7 @@ export const receiveWhatsAppMessage = async (req, res) => {
                         }
                     }
 
-                    emitToAdmin(adminId, "whatsapp:message_status", { waId, status });
+                    emitToAdmin(adminId, "whatsapp:message_status", { waId, status, statusReason });
                 }
             }
         }
@@ -436,6 +459,7 @@ export const sendMetaWhatsAppMessage = async (req, res, next) => {
                 type: "text",
                 body: trimmedBody,
                 status: isFailed ? "failed" : "sent",
+                statusReason: isFailed ? (metaData.error?.message || "Failed to send message via Meta") : null,
                 isRead: true,
                 source: "meta",
                 timestamp: new Date()
