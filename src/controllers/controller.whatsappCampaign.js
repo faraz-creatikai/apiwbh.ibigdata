@@ -220,6 +220,121 @@ export const getMetaOverviewStats = async (req, res, next) => {
 };
 
 // ==========================================
+// 6. GET SINGLE CAMPAIGN INSIGHTS (DETAILED)
+// ==========================================
+export const getCampaignInsights = async (req, res, next) => {
+    try {
+        const adminId = req.admin.id;
+        const { campaignId } = req.params;
+
+        const campaign = await prisma.whatsAppCampaign.findUnique({
+            where: { id: campaignId, adminId },
+            include: {
+                sessions: { orderBy: { startedAt: "desc" } },
+            },
+        });
+
+        if (!campaign) {
+            return next(new ApiError(404, "Campaign not found."));
+        }
+
+        const latestSession = campaign.sessions?.[0] || null;
+
+        let messages = [];
+        if (latestSession) {
+            messages = await prisma.whatsAppMessage.findMany({
+                where: {
+                    adminId,
+                    campaignSessionId: latestSession.id,
+                    fromMe: true,
+                },
+                select: {
+                    id: true,
+                    phoneKey: true,
+                    waId: true,
+                    status: true,
+                    timestamp: true,
+                },
+                orderBy: { timestamp: "desc" },
+                take: 200,
+            });
+        }
+
+        // Map phoneKey -> customerName for readable recipient rows
+        const targetIds = Array.isArray(campaign.targetIds) ? campaign.targetIds : [];
+        const customerNameByPhoneKey = new Map();
+
+        if (targetIds.length > 0) {
+            const customers = await prisma.customer.findMany({
+                where: { id: { in: targetIds } },
+                select: { customerName: true, ContactNumber: true },
+            });
+            for (const c of customers) {
+                const digits = String(c.ContactNumber || "").replace(/\D/g, "");
+                if (digits.length >= 10) {
+                    customerNameByPhoneKey.set(digits.slice(-10), c.customerName || "Customer");
+                }
+            }
+        }
+
+        const recipientLogs = messages.map((m) => ({
+            id: m.id,
+            phoneKey: m.phoneKey,
+            customerName: customerNameByPhoneKey.get(m.phoneKey) || "Customer",
+            status: m.status,
+            timestamp: m.timestamp,
+        }));
+
+        const pct = (part, total) => (total > 0 ? Math.round((part / total) * 100) : 0);
+        const sent = latestSession?.sent ?? 0;
+        const delivered = latestSession?.delivered ?? 0;
+        const read = latestSession?.read ?? 0;
+        const replied = latestSession?.replied ?? 0;
+        const failed = latestSession?.failed ?? 0;
+        const totalRecipients = latestSession?.totalRecipients ?? targetIds.length;
+
+        const durationSec =
+            latestSession?.startedAt && latestSession?.completedAt
+                ? Math.max(
+                      1,
+                      Math.round(
+                          (new Date(latestSession.completedAt).getTime() -
+                              new Date(latestSession.startedAt).getTime()) /
+                              1000
+                      )
+                  )
+                : null;
+
+        res.status(200).json({
+            success: true,
+            campaign: {
+                id: campaign.id,
+                name: campaign.name,
+                status: campaign.status,
+                templateId: campaign.templateId,
+                metaTemplateName: campaign.metaTemplateName || null,
+                createdAt: campaign.createdAt,
+                targetCount: targetIds.length,
+            },
+            session: latestSession
+                ? {
+                      ...latestSession,
+                      deliveryRate: pct(delivered, sent || totalRecipients),
+                      readRate: pct(read, delivered || sent || totalRecipients),
+                      replyRate: pct(replied, delivered || sent || totalRecipients),
+                      failureRate: pct(failed, totalRecipients),
+                      durationSec,
+                  }
+                : null,
+            recipientLogs,
+        });
+    } catch (err) {
+        console.error("❌ Campaign Insights Error:", err.message);
+        next(new ApiError(500, "Failed to load campaign insights"));
+    }
+};
+
+// ==========================================
 // 3. START CAMPAIGN (EXECUTE SESSION)
 // ==========================================
 const isMetaPreviewUrl = (url) =>
