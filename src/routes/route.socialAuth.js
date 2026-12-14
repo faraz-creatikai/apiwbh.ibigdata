@@ -3,7 +3,7 @@ import { protectRoute } from "../middlewares/auth.js";
 import { disconnectFacebook, disconnectInstagram, getFacebookAnalytics, getFacebookLivePosts, getInstagramAnalytics, getInstagramLivePosts, getScheduledPosts, metaCallback, runAutoSocialAgent, scheduleFacebookPost, scheduleInstagramPost} from "../controllers/controller.socialAuth.js";
 import upload from "../config/multer.js";
 import { checkWhatsAppConnection, connectMetaWhatsapp, connectMetaWhatsappAdmin, disconnectMetaWhatsapp, getMetaChatHistory, getMetaInboxSummary, getMetaTemplates, markMetaChatRead, receiveWhatsAppMessage, sendMetaTemplateMessage, sendMetaWhatsAppMessage, verifyMetaTemplate, verifyWhatsAppWebhook } from "../controllers/controller.whatsappMeta.js";
-import { createCampaign, deleteCampaign, getCampaigns, startCampaign } from "../controllers/controller.whatsappCampaign.js";
+import { createCampaign, deleteCampaign, getCampaigns, getMetaOverviewStats, startCampaign } from "../controllers/controller.whatsappCampaign.js";
 
 const socialAuthRoutes = express.Router();
 
@@ -69,6 +69,7 @@ socialAuthRoutes.get("/meta-campaigns", getCampaigns);
 socialAuthRoutes.post("/meta-campaigns/:campaignId/start", startCampaign);
 socialAuthRoutes.delete("/meta-campaigns/:campaignId", deleteCampaign);
 socialAuthRoutes.post("/send-meta-template",sendMetaTemplateMessage);
+socialAuthRoutes.get("/meta-overview-stats", getMetaOverviewStats);
 
 
 export default socialAuthRoutes;

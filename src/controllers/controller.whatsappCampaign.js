@@ -76,6 +76,150 @@ export const getCampaigns = async (req, res, next) => {
 };
 
 // ==========================================
+// 5. GET META WHATSAPP OVERVIEW STATS
+// ==========================================
+export const getMetaOverviewStats = async (req, res, next) => {
+    try {
+        const adminId = req.admin.id;
+        const now = new Date();
+        const startOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+        const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+
+        // Last 7 days window for daily activity chart
+        const sevenDaysAgo = new Date(now);
+        sevenDaysAgo.setHours(0, 0, 0, 0);
+        sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
+
+        const [allMetaMessages, recentCampaignsRaw] = await Promise.all([
+            prisma.whatsAppMessage.findMany({
+                where: { adminId, source: "meta" },
+                select: {
+                    fromMe: true,
+                    status: true,
+                    phoneKey: true,
+                    timestamp: true,
+                },
+            }),
+            prisma.whatsAppCampaign.findMany({
+                where: { adminId },
+                include: {
+                    sessions: { orderBy: { startedAt: "desc" } },
+                },
+                orderBy: { createdAt: "desc" },
+                take: 6,
+            }),
+        ]);
+
+        // --- Aggregate message metrics ---
+        let messagesSent = 0;
+        let delivered = 0;
+        let read = 0;
+        let failed = 0;
+        let replies = 0;
+
+        let sentThisMonth = 0;
+        let sentLastMonth = 0;
+
+        const allContacts = new Set();
+        const thisMonthContacts = new Set();
+        const lastMonthContacts = new Set();
+
+        // Prepare last 7 days buckets (YYYY-MM-DD)
+        const dailyMap = new Map();
+        for (let i = 0; i < 7; i++) {
+            const d = new Date(sevenDaysAgo);
+            d.setDate(sevenDaysAgo.getDate() + i);
+            const key = d.toISOString().slice(0, 10);
+            const label = d.toLocaleDateString("en-IN", { weekday: "short" });
+            dailyMap.set(key, { date: key, label, sent: 0, delivered: 0, replies: 0 });
+        }
+
+        for (const msg of allMetaMessages) {
+            const ts = new Date(msg.timestamp);
+            const dayKey = ts.toISOString().slice(0, 10);
+            const bucket = dailyMap.get(dayKey);
+
+            if (msg.phoneKey) {
+                allContacts.add(msg.phoneKey);
+                if (ts >= startOfThisMonth) thisMonthContacts.add(msg.phoneKey);
+                else if (ts >= startOfLastMonth && ts < startOfThisMonth) lastMonthContacts.add(msg.phoneKey);
+            }
+
+            if (msg.fromMe) {
+                messagesSent++;
+                if (ts >= startOfThisMonth) sentThisMonth++;
+                else if (ts >= startOfLastMonth && ts < startOfThisMonth) sentLastMonth++;
+
+                if (msg.status === "delivered" || msg.status === "read") delivered++;
+                if (msg.status === "read") read++;
+                if (msg.status === "failed") failed++;
+
+                if (bucket) {
+                    bucket.sent++;
+                    if (msg.status === "delivered" || msg.status === "read") bucket.delivered++;
+                }
+            } else {
+                replies++;
+                if (bucket) bucket.replies++;
+            }
+        }
+
+        const pct = (part, total) => (total > 0 ? Math.round((part / total) * 100) : 0);
+        const calcTrend = (curr, prev) => {
+            if (prev === 0) return curr > 0 ? 100 : 0;
+            return Math.round(((curr - prev) / prev) * 100);
+        };
+
+        const stats = {
+            messagesSent,
+            messagesSentTrend: calcTrend(sentThisMonth, sentLastMonth),
+            delivered,
+            deliveredRate: pct(delivered, messagesSent),
+            read,
+            readRate: pct(read, messagesSent),
+            replies,
+            replyRate: pct(replies, messagesSent),
+            failed,
+            failedRate: pct(failed, messagesSent),
+            contacts: allContacts.size,
+            contactsTrend: calcTrend(thisMonthContacts.size, lastMonthContacts.size),
+        };
+
+        const recentCampaigns = recentCampaignsRaw.map((c) => {
+            const s = c.sessions?.[0];
+            const sent = s?.sent ?? 0;
+            const del = s?.delivered ?? 0;
+            const rep = s?.replied ?? 0;
+            return {
+                id: c.id,
+                name: c.name,
+                sent,
+                delivered: del,
+                deliveredRate: pct(del, sent),
+                replies: rep,
+                replyRate: pct(rep, sent),
+                status: c.status,
+                date: new Date(s?.startedAt || c.createdAt).toLocaleDateString("en-IN", {
+                    day: "2-digit",
+                    month: "short",
+                    year: "numeric",
+                }),
+            };
+        });
+
+        res.status(200).json({
+            success: true,
+            stats,
+            dailyActivity: Array.from(dailyMap.values()),
+            recentCampaigns,
+        });
+    } catch (err) {
+        console.error("❌ Meta Overview Stats Error:", err.message);
+        next(new ApiError(500, "Failed to load Meta WhatsApp overview stats"));
+    }
+};
+
+// ==========================================
 // 3. START CAMPAIGN (EXECUTE SESSION)
 // ==========================================
 const isMetaPreviewUrl = (url) =>
