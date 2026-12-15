@@ -38,6 +38,7 @@ import {
   archiveCustomer,
   unarchiveCustomer,
   getArchivedCustomers,
+  getFollowupStatusStats,
 } from "../controllers/controller.customer.js";
 
 import upload from "../config/multer.js";
@@ -68,6 +69,7 @@ customerRoutes.get("/dashboard/visiter-chart-stats",getVisitorsChartStats);
 customerRoutes.get("/dashboard/followup-chart-stats",getFollowupChartStats);
 customerRoutes.get("/dashboard/customer-location-stats",getCustomerLocationStats);
 customerRoutes.get("/dashboard/radar-chart-stats",getRadarChartStats);
+customerRoutes.get("/dashboard/followup-status-stats",getFollowupStatusStats); 
 
 
 //customer routes

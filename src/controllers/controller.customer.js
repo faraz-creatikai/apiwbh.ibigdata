@@ -459,6 +459,7 @@ const followupChartCache = {
   expiry: 0,
 };
 
+
 // Lightweight in-memory cache for location stats
 const locationStatsCache = {
   data: null,
@@ -474,7 +475,8 @@ const radarChartCache = {
 // Set cache duration (e.g., 5 minutes)
 const CACHE_TTL_MS = 0.1 * 60 * 1000;
 
-
+const followupStatusCache = new Map();
+const FOLLOWUP_STATUS_TTL_MS = 60 * 1000;
 
 
 export const getDashboardStatsCount = async (req, res, next) => {
@@ -883,6 +885,75 @@ export const getFollowupChartStats = async (req, res, next) => {
       source: "database",
     });
 
+  } catch (error) {
+    next(new ApiError(500, error.message));
+  }
+};
+
+export const getFollowupStatusStats = async (req, res, next) => {
+  try {
+    const admin = req.admin;
+    const adminId = admin.id || admin._id;
+
+    const cacheKey = `${adminId}:${admin.role}`;
+    const hit = followupStatusCache.get(cacheKey);
+    if (hit && hit.expiry > Date.now()) {
+      return res.status(200).json({ success: true, data: hit.data, source: "cache" });
+    }
+
+    // Same visibility rules the old getCustomer() call applied
+    const accessFilter = await getCustomerAccessFilter(admin);
+    const customerWhere = {
+      AND: [
+        ...(Object.keys(accessFilter).length ? [accessFilter] : []),
+        { DealClosed: false },
+        { archivedBy: { none: { adminId } } },
+      ],
+    };
+
+    const [byStatus, followupCustomers, uniqueCustomers] = await Promise.all([
+      // ONE grouped query -> a handful of rows (one per status), not every followup
+      prisma.followup.groupBy({
+        by: ["StatusType"],
+        where: { customer: customerWhere },
+        _count: { _all: true },
+      }),
+
+      // distinct customers that have >= 1 followup (ids only, no joins)
+      prisma.followup.groupBy({
+        by: ["customerId"],
+        where: { customer: customerWhere },
+      }),
+
+      // total unique customers (same logic as getCustomerCount)
+      prisma.customer.findMany({
+        where: customerWhere,
+        distinct: ["ContactNumber"],
+        select: { ContactNumber: true },
+      }),
+    ]);
+
+    // Normalise "Interested" / "interested" etc.
+    const counts = {};
+    let totalFollowups = 0;
+    for (const row of byStatus) {
+      const key = String(row.StatusType ?? "").trim().toLowerCase();
+      counts[key] = (counts[key] || 0) + row._count._all;
+      totalFollowups += row._count._all;
+    }
+
+    const data = {
+      totalCustomers: uniqueCustomers.length,
+      followupCustomers: followupCustomers.length,
+      totalFollowups,
+      interested: counts["interested"] || 0,
+      notInterested: counts["not interested"] || 0,
+      wantDemo: counts["want demo"] || 0,
+    };
+
+    followupStatusCache.set(cacheKey, { data, expiry: Date.now() + FOLLOWUP_STATUS_TTL_MS });
+
+    return res.status(200).json({ success: true, data, source: "database" });
   } catch (error) {
     next(new ApiError(500, error.message));
   }
@@ -2397,8 +2468,6 @@ export const deleteAllCustomers = async (req, res, next) => {
     next(new ApiError(500, error.message));
   }
 };
-
-
 
 
 
