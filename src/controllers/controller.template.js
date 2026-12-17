@@ -52,9 +52,10 @@ export const createTemplate = async (req, res, next) => {
       return next(new ApiError(400, "name, type and body are required"));
     }
 
-    const existing = await prisma.template.findUnique({
-      where: { name },
+    const existing = await prisma.template.findFirst({
+      where: { name, type },
     });
+
 
     if (existing) {
       return next(new ApiError(409, "Template with this name already exists"));
@@ -177,9 +178,9 @@ export const getTemplates = async (req, res, next) => {
     if (search.trim() !== "") {
       filters.push({
         OR: [
-          { name: { contains: search,  } },
-          { body: { contains: search,  } },
-          { subject: { contains: search,  } },
+          { name: { contains: search, } },
+          { body: { contains: search, } },
+          { subject: { contains: search, } },
         ],
       });
     }
@@ -264,6 +265,18 @@ export const updateTemplate = async (req, res, next) => {
 
     if (!existing) {
       return next(new ApiError(404, "Template not found"));
+    }
+
+    const duplicate = await prisma.template.findFirst({
+      where: {
+        name: clean.name ?? existing.name,
+        type: clean.type ?? existing.type,
+        id: { not: req.params.id },
+      },
+    });
+
+    if (duplicate) {
+      return next(new ApiError(409, "Template with this name and type already exists"));
     }
 
     // Convert to array if stored as JSON/string
