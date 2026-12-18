@@ -168,21 +168,54 @@ export const getChannelLogs = async (req, res, next) => {
       });
     }
 
-    // 4. channel filter (by sent count, this admin's sends linked via customerId)
+    // 4. channel filter. Uses the SAME matching as the row badges:
+    //    sends with a customerId count for that customer, sends without one are matched by recipient email/phone.
     if (channels.length) {
-      const grouped = await prisma.channelMessage.groupBy({
-        by: ["customerId", "channel"],
-        where: { adminId, status: "sent", channel: { in: channels }, customerId: { not: null } },
-        _count: { _all: true },
-      });
-      const perCustomer = new Map();
-      for (const g of grouped) {
-        if (g._count._all < minSent) continue;
-        (perCustomer.get(g.customerId) ?? perCustomer.set(g.customerId, new Set()).get(g.customerId)).add(g.channel);
+      const msgBase = { adminId, status: "sent", channel: { in: channels } };
+      const [byCustomer, byRecipient] = await Promise.all([
+        prisma.channelMessage.groupBy({ by: ["customerId", "channel"], where: { ...msgBase, customerId: { not: null } }, _count: { _all: true } }),
+        prisma.channelMessage.groupBy({ by: ["recipient", "channel"], where: { ...msgBase, customerId: null }, _count: { _all: true } }),
+      ]);
+
+      const counts = new Map(); // customerId -> { channel: sentCount }
+      const add = (id, ch, n) => {
+        const m = counts.get(id) ?? counts.set(id, {}).get(id);
+        m[ch] = (m[ch] || 0) + n;
+      };
+      for (const g of byCustomer) add(g.customerId, g.channel, g._count._all);
+
+      if (byRecipient.length) {
+        const rec = new Map(); // normalized recipient -> [{ channel, n }]
+        const emails = new Set();
+        const phones = new Set();
+        for (const g of byRecipient) {
+          const raw = String(g.recipient).trim().toLowerCase();
+          if (!raw) continue;
+          (rec.get(raw) ?? rec.set(raw, []).get(raw)).push({ channel: g.channel, n: g._count._all });
+          if (raw.includes("@")) emails.add(raw);
+          else {
+            const d = raw.replace(/\D/g, "");
+            if (d.length >= 7) { phones.add(d); if (d.length > 10) phones.add(d.slice(-10)); }
+          }
+        }
+        const or = [];
+        if (emails.size) or.push({ Email: { in: [...emails] } });
+        if (phones.size) or.push({ ContactNumber: { in: [...phones] } });
+        if (or.length) {
+          const cands = await prisma.customer.findMany({
+            where: { OR: or },
+            select: { id: true, Email: true, ContactNumber: true, CountryCode: true },
+          });
+          for (const c of cands) {
+            for (const k of new Set(recipientKeys(c))) for (const r of rec.get(k) ?? []) add(c.id, r.channel, r.n);
+          }
+        }
       }
+
       const hit = [];
-      for (const [id, set] of perCustomer) {
-        if (match === "all" ? channels.every((c) => set.has(c)) : set.size > 0) hit.push(id);
+      for (const [id, m] of counts) {
+        const ok = channels.filter((ch) => (m[ch] || 0) >= minSent);
+        if (match === "all" ? ok.length === channels.length : ok.length > 0) hit.push(id);
       }
       if (hit.length > MAX_FILTER_IDS) throw new ApiError(400, "Channel filter matches too many leads, narrow it with other filters");
       AND.push(mode === "contacted" ? { id: { in: hit } } : { id: { notIn: hit } });
