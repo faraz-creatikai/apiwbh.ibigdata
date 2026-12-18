@@ -1,4 +1,5 @@
 import ApiError from "./ApiError.js";
+import { recordSend } from "./channelTracking.js";
 
 const OUTREACH_BASE_URL =
   process.env.OUTREACH_CALLING_URL || "http://localhost:5001";
@@ -51,11 +52,34 @@ export const outreachCalling = {
     outreachFetch(`/api/agents/${id}`, { method: "DELETE" }),
 
   // Calls & Logs
-  startCall: (payload) =>
-    outreachFetch("/api/calls/start", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
+    startCall: async (payload) => {
+    // tracking only; browser tests (WEB_TEST) are not real calls
+    const track = (extra) => {
+      try {
+        if (payload?.mode === "WEB_TEST") return;
+        recordSend({
+          adminId: payload?.initiatedByAdminId ?? null,
+          channel: "ai_calling",
+          source: payload?.batchId ? "campaign" : "direct",
+          recipient: String(payload?.recipientPhone || ""),
+          customerId: payload?.externalCustomerId ?? null,
+          runId: payload?.runId ?? null,
+          ...extra,
+        });
+      } catch { /* never break a call because of tracking */ }
+    };
+    try {
+      const result = await outreachFetch("/api/calls/start", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      track({ providerMessageId: result?.data?.id ?? null, status: "sent" });
+      return result;
+    } catch (err) {
+      track({ status: "failed", error: String(err.message).slice(0, 500) });
+      throw err;
+    }
+  },
   listCalls: (params = {}) => {
     const qs = new URLSearchParams(
       Object.entries(params).filter(([, v]) => v !== undefined && v !== "")

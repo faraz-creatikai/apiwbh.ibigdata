@@ -2,6 +2,7 @@ import { serverUrl } from "../config/cors-origins.js";
 import prisma from "../config/prismaClient.js";
 import { getSocket } from "../socket/socket.js";
 import ApiError from "../utils/ApiError.js";
+import { recordSend } from "../utils/channelTracking.js";
 import { toWaNumber } from "../utils/phone.js";
 
 
@@ -446,6 +447,8 @@ export const sendMetaWhatsAppMessage = async (req, res, next) => {
         if (isFailed) {
             console.error("❌ Meta Send API Error:", metaData.error);
         }
+
+        recordSend({ adminId, channel: "whatsapp_meta", source: "chat", recipient: cleanPhone, providerMessageId: isFailed ? null : metaData.messages[0].id, status: isFailed ? "failed" : "sent", error: isFailed ? String(metaData.error?.message || "failed").slice(0, 500) : undefined });
 
         // Always persist in DB (both "sent" and "failed") so it shows in chat history
         const savedMsg = await prisma.whatsAppMessage.create({
@@ -979,10 +982,7 @@ export const sendMetaTemplateMessage = async (req, res, next) => {
             for (const c of customers) {
                 const phone = toWaNumber(c.ContactNumber, c.CountryCode);
                 if (phone) {
-                    targetMap.set(phone, {
-                        phone,
-                        name: c.customerName || "Customer"
-                    });
+                    targetMap.set(phone, { phone, name: c.customerName || "Customer", customerId: c.id });
                 }
             }
         }
@@ -1049,10 +1049,12 @@ export const sendMetaTemplateMessage = async (req, res, next) => {
                 const metaData = await metaRes.json();
 
                 if (metaData.error) {
+                    recordSend({ adminId, channel: "whatsapp_meta", source: "template", recipient: target.phone, customerId: target.customerId ?? null, status: "failed", error: String(metaData.error.message).slice(0, 500) });
                     console.error(`\n❌ [META SEND ERROR] to ${target.phone}:`, JSON.stringify(metaData.error, null, 2));
                     errors.push({ phone: target.phone, error: metaData.error.message });
                 } else {
                     sentCount++;
+                    recordSend({ adminId, channel: "whatsapp_meta", source: "template", recipient: target.phone, customerId: target.customerId ?? null, providerMessageId: metaData.messages[0].id, status: "sent" });
                     await prisma.whatsAppMessage.create({
                         data: {
                             adminId,

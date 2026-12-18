@@ -1,5 +1,6 @@
 import prisma from "../config/prismaClient.js";
 import ApiError from "../utils/ApiError.js";
+import { recordSend } from "../utils/channelTracking.js";
 import { toWaNumber } from "../utils/phone.js";
 import { uploadMetaSampleToMediaId } from "./controller.whatsappMeta.js";
 
@@ -307,13 +308,13 @@ export const getCampaignInsights = async (req, res, next) => {
         const durationSec =
             latestSession?.startedAt && latestSession?.completedAt
                 ? Math.max(
-                      1,
-                      Math.round(
-                          (new Date(latestSession.completedAt).getTime() -
-                              new Date(latestSession.startedAt).getTime()) /
-                              1000
-                      )
-                  )
+                    1,
+                    Math.round(
+                        (new Date(latestSession.completedAt).getTime() -
+                            new Date(latestSession.startedAt).getTime()) /
+                        1000
+                    )
+                )
                 : null;
 
         res.status(200).json({
@@ -329,13 +330,13 @@ export const getCampaignInsights = async (req, res, next) => {
             },
             session: latestSession
                 ? {
-                      ...latestSession,
-                      deliveryRate: pct(delivered, sent || totalRecipients),
-                      readRate: pct(read, delivered || sent || totalRecipients),
-                      replyRate: pct(replied, delivered || sent || totalRecipients),
-                      failureRate: pct(failed, totalRecipients),
-                      durationSec,
-                  }
+                    ...latestSession,
+                    deliveryRate: pct(delivered, sent || totalRecipients),
+                    readRate: pct(read, delivered || sent || totalRecipients),
+                    replyRate: pct(replied, delivered || sent || totalRecipients),
+                    failureRate: pct(failed, totalRecipients),
+                    durationSec,
+                }
                 : null,
             recipientLogs,
         });
@@ -523,10 +524,12 @@ export const startCampaign = async (req, res, next) => {
 
                 if (metaData.error) {
                     console.error(`❌ [CAMPAIGN SEND ERROR] ${cleanPhone}:`, metaData.error.message);
+                    recordSend({ adminId, channel: "whatsapp_meta", source: "campaign", recipient: cleanPhone, customerId: customer.id, status: "failed", error: String(metaData.error.message).slice(0, 500) });
                     await prisma.whatsAppCampaignSession.update({
                         where: { id: session.id }, data: { failed: { increment: 1 } }
                     });
                 } else {
+                    recordSend({ adminId, channel: "whatsapp_meta", source: "campaign", recipient: cleanPhone, customerId: customer.id, providerMessageId: metaData.messages[0].id, status: "sent" });
                     // Save to DB so Webhooks can track it later
                     await prisma.whatsAppMessage.create({
                         data: {
@@ -549,7 +552,7 @@ export const startCampaign = async (req, res, next) => {
                     });
                 }
             } catch (err) {
-                debug.push({ cleanPhone, crash: err.message });
+                recordSend({ adminId, channel: "whatsapp_meta", source: "campaign", recipient: cleanPhone, customerId: customer.id, status: "failed", error: String(metaData.error.message).slice(0, 500) }); debug.push({ cleanPhone, crash: err.message });
                 console.error("Bulk Send Error for", cleanPhone, err.message);
             }
         }
