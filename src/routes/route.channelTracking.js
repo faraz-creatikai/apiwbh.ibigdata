@@ -1,6 +1,7 @@
 import express from "express";
 import { protectRoute } from "../middlewares/auth.js";
 import { trackOpen, channelStats } from "../utils/channelTracking.js";
+import { getLeadChannelStats } from "../controllers/controller.leadTracking.js";
 
 const channelTrackingRoutes = express.Router();
 const GIF = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
@@ -25,5 +26,9 @@ channelTrackingRoutes.get("/stats", protectRoute, async (req, res, next) => {
     res.json({ success: true, data: await channelStats(req.admin, channel, Number(req.query.days) || 30) });
   } catch (e) { next(e); }
 });
+
+
+// Lead channel tracking: how many times each customer was reached on email / whatsapp (baileys + meta) / ai calling, plus per-channel overview. body: { customerIds?, withSummary? }
+channelTrackingRoutes.post("/leads", protectRoute, getLeadChannelStats);
 
 export default channelTrackingRoutes;

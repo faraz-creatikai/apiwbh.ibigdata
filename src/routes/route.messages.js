@@ -19,7 +19,6 @@ import { connectEmail, disconnectEmail, getEmailConnection, testEmailConnection,
 import { sendTestEmail } from "../controllers/controller.emailconnection.js";
 import { downloadEmailAttachment, getEmailInboxStatus, getEmailMessage, getSentEmail, listEmailMessages, listSentEmails, syncEmailInbox, updateEmailMessages } from "../controllers/controller.emailInbox.js";
 import { cancelEmailSendBatch, getEmailSendBatch, replyToInboxEmail, sendEmailFromInbox } from "../controllers/controller.emailCompose.js";
-import { getLeadChannelStats } from "../controllers/controller.leadTracking.js";
 
 const messageRoutes = express.Router();
 messageRoutes.use(protectRoute);
@@ -133,7 +132,5 @@ messageRoutes.all("/exotel/voice", (req, res) => {
   `);
 });
 
-// Lead channel tracking: how many times each customer was reached on email / whatsapp (baileys + meta) / ai calling, plus per-channel overview. body: { customerIds?, withSummary? }
-messageRoutes.post("/channel-tracking/leads", getLeadChannelStats);
 
 export default messageRoutes;
