@@ -142,7 +142,7 @@ export const getChannelLogs = async (req, res, next) => {
     const limit = Math.min(MAX_LIMIT, Math.max(1, parseInt(b.limit, 10) || 25));
     const filters = b.filters && typeof b.filters === "object" ? b.filters : {};
     const channels = [...new Set(Array.isArray(b.channels) ? b.channels : [])].filter((c) => CHANNELS.includes(c));
-    const mode = b.mode === "contacted" || b.mode === "not_contacted" ? b.mode : "all";
+    const mode = ["contacted", "not_contacted", "failed"].includes(b.mode) ? b.mode : "all";
     const match = mode === "contacted" && b.match === "all" ? "all" : "any";
     const minSent = mode === "contacted" ? Math.min(1000, Math.max(1, parseInt(b.minSent, 10) || 1)) : 1;
 
@@ -171,7 +171,7 @@ export const getChannelLogs = async (req, res, next) => {
     // 4. channel filter (mode "contacted" / "not_contacted").
     //    A lead counts as contacted when a send went to its email/phone (any customerId), or was saved with its customerId.
     if (mode !== "all" && channels.length) {
-      const msgBase = { adminId, status: "sent", channel: { in: channels } };
+      const msgBase = { adminId, status: mode === "failed" ? "failed" : "sent", channel: { in: channels } };
       const [byCustomer, byRecipient] = await Promise.all([
         prisma.channelMessage.groupBy({ by: ["customerId", "channel"], where: { ...msgBase, customerId: { not: null } }, _count: { _all: true } }),
         prisma.channelMessage.groupBy({ by: ["recipient", "channel"], where: msgBase, _count: { _all: true } }),
@@ -218,7 +218,7 @@ export const getChannelLogs = async (req, res, next) => {
         if (match === "all" ? ok.length === channels.length : ok.length > 0) hit.push(id);
       }
       if (hit.length > MAX_FILTER_IDS) throw new ApiError(400, "Channel filter matches too many leads, narrow it with other filters");
-      AND.push(mode === "contacted" ? { id: { in: hit } } : { id: { notIn: hit } });
+      AND.push(mode === "not_contacted" ? { id: { notIn: hit } } : { id: { in: hit } });
     }
 
     const where = { AND };
