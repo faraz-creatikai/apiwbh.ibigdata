@@ -1,5 +1,7 @@
 import prisma from "../config/prismaClient.js";
 import ApiError from "../utils/ApiError.js";
+// ⚠️ adjust this path to wherever getCustomerAccessFilter is exported from
+import { getCustomerAccessFilter } from "./controller.customer.js";
 
 const CHANNELS = ["email", "whatsapp_baileys", "whatsapp_meta", "ai_calling"];
 const LABELS = {
@@ -9,6 +11,8 @@ const LABELS = {
   ai_calling: "AI Calling",
 };
 const MAX_IDS = 500;
+const MAX_LIMIT = 100;
+const MAX_FILTER_IDS = 50000; // safety cap for the "id in (...)" channel filter
 
 // every form a recipient can be stored in (email as typed, phone with/without country code / "+")
 const recipientKeys = (c) => {
@@ -24,10 +28,48 @@ const recipientKeys = (c) => {
   return keys;
 };
 
+/**
+ * Per-customer channel counts for a list of customers (this admin's messages only).
+ * customers: [{ id, ContactNumber, CountryCode, Email }]
+ * returns { [customerId]: { [channel]: { sent, failed, lastAt } } }
+ */
+const collectLeadStats = async (adminId, customers) => {
+  const leads = {};
+  if (!customers.length) return leads;
+
+  const ids = customers.map((c) => c.id);
+  const idSet = new Set(ids);
+  const byRecipient = new Map();
+  for (const c of customers) for (const k of recipientKeys(c)) if (!byRecipient.has(k)) byRecipient.set(k, c.id);
+
+  const rows = await prisma.channelMessage.findMany({
+    where: {
+      adminId,
+      channel: { in: CHANNELS },
+      OR: [
+        { customerId: { in: ids } },
+        ...(byRecipient.size ? [{ recipient: { in: [...byRecipient.keys()] } }] : []),
+      ],
+    },
+    select: { channel: true, status: true, customerId: true, recipient: true, sentAt: true },
+  });
+
+  for (const r of rows) {
+    const id =
+      r.customerId && idSet.has(r.customerId)
+        ? r.customerId
+        : byRecipient.get(String(r.recipient).trim().toLowerCase());
+    if (!id) continue;
+    const lead = (leads[id] ??= {});
+    const s = (lead[r.channel] ??= { sent: 0, failed: 0, lastAt: null });
+    if (r.status === "sent") s.sent++;
+    else s.failed++;
+    if (r.status === "sent" && (!s.lastAt || r.sentAt > s.lastAt)) s.lastAt = r.sentAt;
+  }
+  return leads;
+};
+
 // POST /channel-tracking/leads   body: { customerIds?: string[], withSummary?: boolean }
-// -> { leads: { [customerId]: { email?: {sent,failed,lastAt}, whatsapp_baileys?, whatsapp_meta?, ai_calling? } },
-//      summary?: [{ channel, label, sent, failed, leadsReached, last7d, lastAt, withoutLead }] }
-// Customers with no activity are simply absent from `leads`.
 export const getLeadChannelStats = async (req, res, next) => {
   try {
     const adminId = req.admin.id; // per-admin on purpose (each admin has their own WhatsApp number / mailbox)
@@ -35,37 +77,11 @@ export const getLeadChannelStats = async (req, res, next) => {
     const out = { success: true, leads: {} };
 
     if (ids.length) {
-      const idSet = new Set(ids);
       const customers = await prisma.customer.findMany({
         where: { id: { in: ids } },
         select: { id: true, ContactNumber: true, CountryCode: true, Email: true },
       });
-      const byRecipient = new Map();
-      for (const c of customers) for (const k of recipientKeys(c)) if (!byRecipient.has(k)) byRecipient.set(k, c.id);
-
-      const rows = await prisma.channelMessage.findMany({
-        where: {
-          adminId,
-          channel: { in: CHANNELS },
-          OR: [
-            { customerId: { in: ids } },
-            ...(byRecipient.size ? [{ recipient: { in: [...byRecipient.keys()] } }] : []),
-          ],
-        },
-        select: { channel: true, status: true, customerId: true, recipient: true, sentAt: true },
-      });
-
-      for (const r of rows) {
-        const id = r.customerId && idSet.has(r.customerId)
-          ? r.customerId
-          : byRecipient.get(String(r.recipient).trim().toLowerCase());
-        if (!id) continue;
-        const lead = (out.leads[id] ??= {});
-        const s = (lead[r.channel] ??= { sent: 0, failed: 0, lastAt: null });
-        if (r.status === "sent") s.sent++;
-        else s.failed++;
-        if (r.status === "sent" && (!s.lastAt || r.sentAt > s.lastAt)) s.lastAt = r.sentAt;
-      }
+      out.leads = await collectLeadStats(adminId, customers);
     }
 
     if (req.body?.withSummary) {
@@ -88,7 +104,7 @@ export const getLeadChannelStats = async (req, res, next) => {
           leadsReached: pairs.filter((p) => p.channel === channel).length,
           last7d: recent.find((x) => x.channel === channel)?._count._all ?? 0,
           lastAt: sentRow?._max.sentAt ?? null,
-          withoutLead: orphan.find((x) => x.channel === channel)?._count._all ?? 0, // sends not linked to a customer id
+          withoutLead: orphan.find((x) => x.channel === channel)?._count._all ?? 0,
         };
       });
     }
@@ -96,5 +112,136 @@ export const getLeadChannelStats = async (req, res, next) => {
     res.json(out);
   } catch (err) {
     next(err instanceof ApiError ? err : new ApiError(500, "Failed to load channel tracking"));
+  }
+};
+
+/* ───────────────────────── paginated customer logs ───────────────────────── */
+
+const TEXT_FILTERS = ["Campaign", "CustomerType", "CustomerSubType", "City", "Location", "SubLocation"];
+
+/**
+ * POST /channel-tracking/logs
+ * body: {
+ *   page?, limit?, keyword?,
+ *   filters?: { Campaign, CustomerType, CustomerSubType, City, Location, SubLocation },
+ *   channels?: ChannelKey[],          // channels the filter applies to
+ *   mode?: "contacted" | "not_contacted",
+ *   match?: "any" | "all",            // contacted mode only
+ *   minSent?: number                  // contacted mode only: sent count >= minSent per channel
+ * }
+ * -> { success, data: Row[], pagination: { page, limit, total, totalPages } }
+ * Customer visibility = same rules as getCustomer (role access, not closed, not archived by me).
+ */
+export const getChannelLogs = async (req, res, next) => {
+  try {
+    const admin = req.admin;
+    const adminId = admin.id || admin._id;
+    const b = req.body || {};
+
+    const page = Math.max(1, parseInt(b.page, 10) || 1);
+    const limit = Math.min(MAX_LIMIT, Math.max(1, parseInt(b.limit, 10) || 25));
+    const filters = b.filters && typeof b.filters === "object" ? b.filters : {};
+    const channels = [...new Set(Array.isArray(b.channels) ? b.channels : [])].filter((c) => CHANNELS.includes(c));
+    const mode = b.mode === "not_contacted" ? "not_contacted" : "contacted";
+    const match = mode === "contacted" && b.match === "all" ? "all" : "any";
+    const minSent = mode === "contacted" ? Math.min(1000, Math.max(1, parseInt(b.minSent, 10) || 1)) : 1;
+
+    const AND = [];
+
+    // 1. role-based visibility (same as getCustomer)
+    const accessFilter = await getCustomerAccessFilter(admin);
+    if (Object.keys(accessFilter).length > 0) AND.push(accessFilter);
+    AND.push({ DealClosed: false });
+    AND.push({ archivedBy: { none: { adminId } } });
+
+    // 2. master filters
+    for (const k of TEXT_FILTERS) {
+      const v = String(filters[k] ?? "").trim();
+      if (v) AND.push({ [k]: { contains: v } });
+    }
+
+    // 3. keyword: every token must match name / email / number
+    const tokens = String(b.keyword ?? "").trim().split(/\s+/).filter(Boolean).slice(0, 6);
+    for (const t of tokens) {
+      AND.push({
+        OR: [{ customerName: { contains: t } }, { Email: { contains: t } }, { ContactNumber: { contains: t } }],
+      });
+    }
+
+    // 4. channel filter (by sent count, this admin's sends linked via customerId)
+    if (channels.length) {
+      const grouped = await prisma.channelMessage.groupBy({
+        by: ["customerId", "channel"],
+        where: { adminId, status: "sent", channel: { in: channels }, customerId: { not: null } },
+        _count: { _all: true },
+      });
+      const perCustomer = new Map();
+      for (const g of grouped) {
+        if (g._count._all < minSent) continue;
+        (perCustomer.get(g.customerId) ?? perCustomer.set(g.customerId, new Set()).get(g.customerId)).add(g.channel);
+      }
+      const hit = [];
+      for (const [id, set] of perCustomer) {
+        if (match === "all" ? channels.every((c) => set.has(c)) : set.size > 0) hit.push(id);
+      }
+      if (hit.length > MAX_FILTER_IDS) throw new ApiError(400, "Channel filter matches too many leads, narrow it with other filters");
+      AND.push(mode === "contacted" ? { id: { in: hit } } : { id: { notIn: hit } });
+    }
+
+    const where = { AND };
+    const [total, customers] = await Promise.all([
+      prisma.customer.count({ where }),
+      prisma.customer.findMany({
+        where,
+        orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }, { id: "asc" }], // id = stable tiebreak for paging
+        skip: (page - 1) * limit,
+        take: limit,
+        select: {
+          id: true, customerName: true, Email: true, ContactNumber: true, CountryCode: true,
+          Campaign: true, CustomerType: true, CustomerSubType: true,
+          City: true, Location: true, SubLocation: true, CreatedById: true,
+        },
+      }),
+    ]);
+
+    const leads = await collectLeadStats(adminId, customers);
+
+    const data = customers.map((c) => {
+      const channelsMap = leads[c.id] || {};
+      let totalSent = 0, totalFailed = 0, lastAt = null;
+      for (const s of Object.values(channelsMap)) {
+        totalSent += s.sent;
+        totalFailed += s.failed;
+        if (s.lastAt && (!lastAt || s.lastAt > lastAt)) lastAt = s.lastAt;
+      }
+      // same masking rule as getCustomer
+      const hidden = admin.role === "agent" && c.CreatedById !== adminId;
+      return {
+        id: c.id,
+        customerName: c.customerName,
+        Email: c.Email || "",
+        ContactNumber: hidden ? "Forbidden" : c.ContactNumber,
+        CountryCode: c.CountryCode || "91",
+        contactHidden: hidden,
+        Campaign: c.Campaign || "",
+        CustomerType: c.CustomerType || "",
+        CustomerSubType: c.CustomerSubType || "",
+        City: c.City || "",
+        Location: c.Location || "",
+        SubLocation: c.SubLocation || "",
+        channels: channelsMap,
+        totalSent,
+        totalFailed,
+        lastAt,
+      };
+    });
+
+    res.json({
+      success: true,
+      data,
+      pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+    });
+  } catch (err) {
+    next(err instanceof ApiError ? err : new ApiError(500, "Failed to load channel logs"));
   }
 };
