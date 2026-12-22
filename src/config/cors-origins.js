@@ -12,15 +12,16 @@ export const ALLOWED_ORIGINS = [
   "https://airbnb.ibigdata.in",
   "https://travel.ibigdata.in",
   "https://consult.ibigdata.in",
+  "https://metablock.ibigdata.in",
   "https://app.makemyleads.com",
   "https://app.estateai.in",
   "https://estateai.in",
   "https://autoflow-dj.vercel.app"
 ];
 
-export const clientUrl = "https://wbh.ibigdata.in";
-export const serverUrl = "https://apiwbh.ibigdata.in";
+export const clientUrl = "https://metablock.ibigdata.in";
+export const serverUrl = "https://apimetablock.ibigdata.in";
 
-export const clientName = "wbh";
+export const clientName = "metablock";
 
 
