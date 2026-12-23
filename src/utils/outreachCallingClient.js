@@ -115,6 +115,11 @@ export const outreachCalling = {
     return outreachFetch(`/api/incoming-forward/logs${qs ? `?${qs}` : ""}`);
   },
 
+  // Own provider keys
+  getKeys: () => outreachFetch("/api/keys"),
+  saveKeys: (payload) =>
+    outreachFetch("/api/keys", { method: "PUT", body: JSON.stringify(payload) }),
+
   // Usage + provider balances
   getUsage: (params = {}) => {
     const qs = new URLSearchParams(

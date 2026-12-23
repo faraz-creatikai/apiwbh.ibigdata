@@ -524,3 +524,27 @@ export const saveOutreachBalance = async (req, res, next) => {
     fail(err, next);
   }
 };
+
+// GET + PUT /api/outreach-calling/keys (admins only). Full keys are never returned or logged.
+export const getOutreachKeys = async (req, res, next) => {
+  try {
+    const denied = adminOnlyError(req);
+    if (denied) return next(denied);
+    const result = await outreachCalling.getKeys();
+    res.json({ success: true, data: result.data });
+  } catch (err) {
+    fail(err, next);
+  }
+};
+
+export const saveOutreachKeys = async (req, res, next) => {
+  try {
+    const denied = adminOnlyError(req);
+    if (denied) return next(denied);
+    const { sarvamKey, bakbakKey } = req.body || {};
+    const result = await outreachCalling.saveKeys({ sarvamKey, bakbakKey });
+    res.json({ success: true, data: result.data });
+  } catch (err) {
+    fail(err, next);
+  }
+};
