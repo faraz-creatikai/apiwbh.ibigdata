@@ -18,7 +18,8 @@ const inCallingHours = () => {
     return hour >= num(process.env.CAMPAIGN_START_HOUR, 10) && hour < num(process.env.CAMPAIGN_END_HOUR, 19);
 };
 
-export const aiCallsEnabled = () => process.env.CAMPAIGN_AI_CALLS === "true";
+export const aiCallsEnabled = () => true;
+
 export const liveCallRuns = new Set(); // runs still calling: the stale-run monitor leaves them alone
 
 // one call at a time across all campaigns
