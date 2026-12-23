@@ -15,6 +15,7 @@ import { getCustomerAccessFilter } from "./controller.customer.js";
 import { trackingForRuns } from "./controller.outreachCampaignRun.js";
 import { trackEmailInbox } from "../utils/channelTracking.js";
 import { syncInbox } from "../utils/email/inboxSync.js";
+import { outreachCalling } from "../utils/outreachCallingClient.js";
 
 const CHANNELS = ["email", "whatsapp_baileys", "whatsapp_meta", "ai_calling"];
 // Most customers one campaign may target. Static for now; later this can come from your tool limit.
@@ -86,6 +87,18 @@ const parseCampaign = async (admin, body) => {
         const t = await prisma.template.findUnique({ where: { id }, select: { type: true, status: true } });
         if (!t || t.type !== type) throw new ApiError(400, `The selected ${type} template was not found`);
         if (t.status === "Inactive") throw new ApiError(400, `The selected ${type} template is inactive`);
+    }
+
+    // AI calling: a calling-only campaign needs an agent, and any chosen agent must be active.
+    // Email / WhatsApp campaigns never reach the calling service here.
+    if (channels.includes("ai_calling")) {
+        if (!d.aiAgentId && channels.length === 1) throw new ApiError(400, "Choose a calling agent");
+        if (d.aiAgentId) {
+            const { data: agents } = await outreachCalling.listAgents({ activeOnly: "true" });
+            if (!agents.some((a) => a.id === d.aiAgentId)) {
+                throw new ApiError(400, "The selected calling agent was not found or is inactive");
+            }
+        }
     }
 
     // only customers this admin is allowed to see

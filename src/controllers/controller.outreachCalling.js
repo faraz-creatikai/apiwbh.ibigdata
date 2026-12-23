@@ -2,6 +2,8 @@ import prisma from "../config/prismaClient.js";
 import ApiError from "../utils/ApiError.js";
 import { outreachCalling } from "../utils/outreachCallingClient.js";
 import { processOutreachCallWebhook } from "../utils/outreachCallWebhook.js";
+import { getCustomerAccessFilter } from "./controller.customer.js";
+import { toWaNumber } from "../utils/phone.js";
 
 const seesAll = (a) => a.isSuperAdmin || a.role === "administrator";
 
@@ -109,15 +111,17 @@ export const startOutreachCall = async (req, res, next) => {
     let finalPhone = recipientPhone ? String(recipientPhone).trim() : null;
 
     if (customerId) {
-      const customer = await prisma.customer.findUnique({
-        where: { id: customerId },
-        select: { id: true, customerName: true, ContactNumber: true },
+      // only customers this admin is allowed to see
+      const customer = await prisma.customer.findFirst({
+        where: { AND: [await getCustomerAccessFilter(req.admin), { id: customerId }] },
+        select: { id: true, customerName: true, ContactNumber: true, CountryCode: true },
       });
       if (!customer) {
         return next(new ApiError(404, "Customer not found"));
       }
       finalName = finalName || customer.customerName;
-      finalPhone = finalPhone || customer.ContactNumber;
+      finalPhone =
+        finalPhone || (customer.ContactNumber ? toWaNumber(customer.ContactNumber, customer.CountryCode) : null);
     }
 
     if (!finalPhone) {

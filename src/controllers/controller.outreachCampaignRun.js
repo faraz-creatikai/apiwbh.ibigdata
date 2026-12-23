@@ -31,6 +31,7 @@ import { templateAttachments, removeAttachments, htmlToText } from "./controller
 import { ownedWhere } from "./controller.outreachCampaign.js";
 import { trackEmailInbox } from "../utils/channelTracking.js";
 import { syncInbox } from "../utils/email/inboxSync.js";
+import { aiCallsEnabled, callCustomers, resumeCallRuns, liveCallRuns } from "./controller.outreachCampaignCall.js";
 
 /* ================= SETTINGS ================= */
 
@@ -304,6 +305,7 @@ const execute = async ({ run, campaign, customers, emailTpl, waTpl, runnable, no
         const jobs = [];
         if (runnable.includes("email")) jobs.push(emailJob());
         if (runnable.includes("whatsapp_baileys")) jobs.push(baileysJob());
+        if (runnable.includes("ai_calling")) jobs.push(callCustomers({ run, campaign, customers, counts, snapshot, isCancelled }));
 
         // wait for BOTH channels before finishing, even if one of them crashed
         const results = await Promise.allSettled(jobs);
@@ -348,8 +350,9 @@ export const startCampaignRun = async (campaign, { trigger = "manual", scheduleI
     if (already) throw new ApiError(409, "This campaign is already running.");
 
     const channels = Array.isArray(campaign.channels) ? campaign.channels : [];
-    const runnable = channels.filter((c) => RUNNABLE.includes(c));
-    const notRun = channels.filter((c) => !RUNNABLE.includes(c));
+    const canRun = (c) => RUNNABLE.includes(c) || (c === "ai_calling" && aiCallsEnabled() && !!campaign.aiAgentId);
+    const runnable = channels.filter(canRun);
+    const notRun = channels.filter((c) => !canRun(c));
     if (!runnable.length) {
         throw new ApiError(400, "None of this campaign's channels can run yet (WhatsApp Meta and AI calling are coming soon).");
     }
@@ -553,6 +556,7 @@ export const startCampaignRunMonitor = () => {
                 select: { id: true },
             });
             for (const r of stale) {
+                if (liveCallRuns.has(r.id)) continue; // calls are slow or waiting for calling hours
                 await prisma.outreachCampaignRun.updateMany({
                     where: { id: r.id, status: "running" },
                     data: { status: "failed", error: "Interrupted (server restart or crash). Run the campaign again.", finishedAt: new Date() },
@@ -565,4 +569,15 @@ export const startCampaignRunMonitor = () => {
         setTimeout(sweep, MONITOR_MS).unref();
     };
     setTimeout(sweep, 30_000).unref();
+
+    resumeCallRuns(async (campaign) => {
+        const owner = await prisma.admin.findUnique({ where: { id: campaign.createdById } });
+        const ids = Array.isArray(campaign.customerIds) ? campaign.customerIds : [];
+        const rows = await prisma.customer.findMany({
+            where: { AND: [await getCustomerAccessFilter(owner), { id: { in: ids } }] },
+            select: { id: true, customerName: true, ContactNumber: true, CountryCode: true },
+        });
+        const order = new Map(ids.map((id, i) => [id, i]));
+        return rows.sort((a, b) => order.get(a.id) - order.get(b.id));
+    }).catch((e) => console.error("resume of campaign calls failed:", e.message));
 };
