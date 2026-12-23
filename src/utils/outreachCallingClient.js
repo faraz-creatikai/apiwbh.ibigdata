@@ -114,4 +114,17 @@ export const outreachCalling = {
     ).toString();
     return outreachFetch(`/api/incoming-forward/logs${qs ? `?${qs}` : ""}`);
   },
+
+  // Usage + provider balances
+  getUsage: (params = {}) => {
+    const qs = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== "")
+    ).toString();
+    return outreachFetch(`/api/usage${qs ? `?${qs}` : ""}`);
+  },
+  saveBalance: (payload) =>
+    outreachFetch("/api/usage/balance", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };

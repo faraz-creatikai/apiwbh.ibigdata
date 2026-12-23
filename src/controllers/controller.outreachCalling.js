@@ -493,3 +493,34 @@ export const listIncomingForwardLogs = async (req, res, next) => {
     fail(err, next);
   }
 };
+
+// ---------------------------------------------------------------------------
+// Usage + provider balances (admins only: balances are account-wide)
+// ---------------------------------------------------------------------------
+
+// GET /api/outreach-calling/usage?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD
+export const getOutreachUsage = async (req, res, next) => {
+  try {
+    const denied = adminOnlyError(req);
+    if (denied) return next(denied);
+    const { startDate, endDate } = req.query;
+    const result = await outreachCalling.getUsage({ startDate, endDate });
+    res.json(result);
+  } catch (err) {
+    fail(err, next);
+  }
+};
+
+// POST /api/outreach-calling/usage/balance   body: { provider: "sarvam" | "bakbak", balanceInr }
+// balanceInr = the total balance shown on the provider dashboard now, not the top-up amount
+export const saveOutreachBalance = async (req, res, next) => {
+  try {
+    const denied = adminOnlyError(req);
+    if (denied) return next(denied);
+    const { provider, balanceInr } = req.body || {};
+    const result = await outreachCalling.saveBalance({ provider, balanceInr });
+    res.status(201).json({ success: true, data: result.data });
+  } catch (err) {
+    fail(err, next);
+  }
+};

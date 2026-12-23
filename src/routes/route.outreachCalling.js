@@ -19,6 +19,8 @@ import {
   updateIncomingForward,
   deleteIncomingForward,
   getOutreachCallReport,
+  getOutreachUsage,
+  saveOutreachBalance,
 } from "../controllers/controller.outreachCalling.js";
 
 const outreachCallingRoutes = express.Router();
@@ -56,5 +58,9 @@ outreachCallingRoutes.get("/incoming-forward/logs", listIncomingForwardLogs);
 outreachCallingRoutes.post("/incoming-forward", createIncomingForward);
 outreachCallingRoutes.patch("/incoming-forward/:id", updateIncomingForward);
 outreachCallingRoutes.delete("/incoming-forward/:id", deleteIncomingForward);
+
+// Usage + provider balances
+outreachCallingRoutes.get("/usage", getOutreachUsage);
+outreachCallingRoutes.post("/usage/balance", saveOutreachBalance);
 
 export default outreachCallingRoutes;

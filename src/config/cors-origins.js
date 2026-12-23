@@ -19,9 +19,9 @@ export const ALLOWED_ORIGINS = [
   "https://autoflow-dj.vercel.app"
 ];
 
-export const clientUrl = "https://metablock.ibigdata.in";
-export const serverUrl = "https://apimetablock.ibigdata.in";
+export const clientUrl = "https://wbh.ibigdata.in";
+export const serverUrl = "https://api.wbh.ibigdata.in";
 
-export const clientName = "metablock";
+export const clientName = "wbh";
 
 
