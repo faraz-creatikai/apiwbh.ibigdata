@@ -20,7 +20,7 @@ export const ALLOWED_ORIGINS = [
 ];
 
 export const clientUrl = "https://wbh.ibigdata.in";
-export const serverUrl = "https://api.wbh.ibigdata.in";
+export const serverUrl = "https://apiwbh.ibigdata.in";
 
 export const clientName = "wbh";
 
