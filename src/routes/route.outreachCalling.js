@@ -24,6 +24,8 @@ import {
   getOutreachKeys,
   saveOutreachKeys,
 } from "../controllers/controller.outreachCalling.js";
+import { getCallingRun, getCallingRuns } from "../controllers/controller.outreachCallingStats.js";
+
 
 const outreachCallingRoutes = express.Router();
 
@@ -53,6 +55,10 @@ outreachCallingRoutes.get("/webhook-settings", getWebhookSettings);
 outreachCallingRoutes.put("/webhook-settings", saveWebhookSettings);
 outreachCallingRoutes.get("/webhook-logs", listWebhookLogs);
 
+
+// Calling campaign results (read only)
+outreachCallingRoutes.get("/campaign-stats/:campaignId", getCallingRuns);
+outreachCallingRoutes.get("/campaign-stats/:campaignId/runs/:runId", getCallingRun);
 
 // Incoming call forwarding
 outreachCallingRoutes.get("/incoming-forward", getIncomingForward);
