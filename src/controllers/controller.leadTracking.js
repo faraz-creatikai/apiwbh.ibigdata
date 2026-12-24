@@ -73,6 +73,7 @@ const collectLeadStats = async (adminId, customers) => {
 export const getLeadChannelStats = async (req, res, next) => {
   try {
     const adminId = req.admin.id; // per-admin on purpose (each admin has their own WhatsApp number / mailbox)
+    console.log("[overview]", adminId);
     const ids = [...new Set((Array.isArray(req.body?.customerIds) ? req.body.customerIds : []).map(String))].slice(0, MAX_IDS);
     const out = { success: true, leads: {} };
 

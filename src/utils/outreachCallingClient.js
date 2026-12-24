@@ -55,6 +55,7 @@ export const outreachCalling = {
     startCall: async (payload) => {
     // tracking only; browser tests (WEB_TEST) are not real calls
     const track = (extra) => {
+      console.log("[track]", payload?.initiatedByAdminId, payload?.mode, extra.status);
       try {
         if (payload?.mode === "WEB_TEST") return;
         recordSend({
