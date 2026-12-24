@@ -14,6 +14,28 @@ const MAX_IDS = 500;
 const MAX_LIMIT = 100;
 const MAX_FILTER_IDS = 50000; // safety cap for the "id in (...)" channel filter
 
+// ▼▼▼ CHANGED (new): which tracking rows an admin may see ▼▼▼
+// Email / WhatsApp: own sends only.
+// AI calling: own calls, plus anyone's calls to customers this admin can access.
+const visibleTo = async (admin) => {
+  const adminId = admin.id || admin._id;
+  const calls = { channel: "ai_calling" };
+  const access = await getCustomerAccessFilter(admin);
+  if (Object.keys(access).length) {
+    const called = await prisma.channelMessage.groupBy({
+      by: ["customerId"],
+      where: { channel: "ai_calling", customerId: { not: null } },
+    });
+    const allowed = await prisma.customer.findMany({
+      where: { AND: [access, { id: { in: called.map((c) => c.customerId) } }] },
+      select: { id: true },
+    });
+    calls.customerId = { in: allowed.map((c) => c.id) };
+  }
+  return { OR: [calls, { adminId }] };
+};
+// ▲▲▲ CHANGED ▲▲▲
+
 // every form a recipient can be stored in (email as typed, phone with/without country code / "+")
 const recipientKeys = (c) => {
   const keys = [];
@@ -29,11 +51,11 @@ const recipientKeys = (c) => {
 };
 
 /**
- * Per-customer channel counts for a list of customers (this admin's messages only).
+ * Per-customer channel counts for a list of customers (only rows this admin may see).
  * customers: [{ id, ContactNumber, CountryCode, Email }]
  * returns { [customerId]: { [channel]: { sent, failed, lastAt } } }
  */
-const collectLeadStats = async (adminId, customers) => {
+const collectLeadStats = async (visible, customers) => { // CHANGED: was (adminId, customers)
   const leads = {};
   if (!customers.length) return leads;
 
@@ -44,12 +66,18 @@ const collectLeadStats = async (adminId, customers) => {
 
   const rows = await prisma.channelMessage.findMany({
     where: {
-      adminId,
       channel: { in: CHANNELS },
-      OR: [
-        { customerId: { in: ids } },
-        ...(byRecipient.size ? [{ recipient: { in: [...byRecipient.keys()] } }] : []),
+      // ▼▼▼ CHANGED: was "adminId" plus this OR ▼▼▼
+      AND: [
+        visible,
+        {
+          OR: [
+            { customerId: { in: ids } },
+            ...(byRecipient.size ? [{ recipient: { in: [...byRecipient.keys()] } }] : []),
+          ],
+        },
       ],
+      // ▲▲▲ CHANGED ▲▲▲
     },
     select: { channel: true, status: true, customerId: true, recipient: true, sentAt: true },
   });
@@ -72,8 +100,7 @@ const collectLeadStats = async (adminId, customers) => {
 // POST /channel-tracking/leads   body: { customerIds?: string[], withSummary?: boolean }
 export const getLeadChannelStats = async (req, res, next) => {
   try {
-    const adminId = req.admin.id; // per-admin on purpose (each admin has their own WhatsApp number / mailbox)
-    console.log("[overview]", adminId);
+    const visible = await visibleTo(req.admin); // CHANGED: was const adminId = req.admin.id (and the debug log is removed)
     const ids = [...new Set((Array.isArray(req.body?.customerIds) ? req.body.customerIds : []).map(String))].slice(0, MAX_IDS);
     const out = { success: true, leads: {} };
 
@@ -82,11 +109,11 @@ export const getLeadChannelStats = async (req, res, next) => {
         where: { id: { in: ids } },
         select: { id: true, ContactNumber: true, CountryCode: true, Email: true },
       });
-      out.leads = await collectLeadStats(adminId, customers);
+      out.leads = await collectLeadStats(visible, customers); // CHANGED
     }
 
     if (req.body?.withSummary) {
-      const base = { adminId, channel: { in: CHANNELS } };
+      const base = { ...visible, channel: { in: CHANNELS } }; // CHANGED
       const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
       const [byStatus, pairs, recent, orphan] = await Promise.all([
         prisma.channelMessage.groupBy({ by: ["channel", "status"], where: base, _count: { _all: true }, _max: { sentAt: true } }),
@@ -137,6 +164,7 @@ export const getChannelLogs = async (req, res, next) => {
   try {
     const admin = req.admin;
     const adminId = admin.id || admin._id;
+    const visible = await visibleTo(admin); // CHANGED (new line)
     const b = req.body || {};
 
     const page = Math.max(1, parseInt(b.page, 10) || 1);
@@ -172,7 +200,7 @@ export const getChannelLogs = async (req, res, next) => {
     // 4. channel filter (mode "contacted" / "not_contacted").
     //    A lead counts as contacted when a send went to its email/phone (any customerId), or was saved with its customerId.
     if (mode !== "all" && channels.length) {
-      const msgBase = { adminId, status: mode === "failed" ? "failed" : "sent", channel: { in: channels } };
+      const msgBase = { ...visible, status: mode === "failed" ? "failed" : "sent", channel: { in: channels } }; // CHANGED
       const [byCustomer, byRecipient] = await Promise.all([
         prisma.channelMessage.groupBy({ by: ["customerId", "channel"], where: { ...msgBase, customerId: { not: null } }, _count: { _all: true } }),
         prisma.channelMessage.groupBy({ by: ["recipient", "channel"], where: msgBase, _count: { _all: true } }),
@@ -238,7 +266,7 @@ export const getChannelLogs = async (req, res, next) => {
       }),
     ]);
 
-    const leads = await collectLeadStats(adminId, customers);
+    const leads = await collectLeadStats(visible, customers); // CHANGED
 
     const data = customers.map((c) => {
       const channelsMap = leads[c.id] || {};
