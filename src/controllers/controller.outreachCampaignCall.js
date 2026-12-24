@@ -36,8 +36,8 @@ const waitForEnd = async (callId) => {
         await sleep(POLL_MS);
         const call = (await outreachCalling.getCall(callId).catch(() => null))?.data;
         if (!call) continue;
-        if (call.status === "NO_ANSWER") return "No answer";
-        if (call.status === "FAILED") return "Call failed";
+        if (call.status === "NO_ANSWER") return `No answer: ${call.notes || "no reason received"}`;
+        if (call.status === "FAILED") return `Call failed: ${call.notes || "no reason received"}`;
         // COMPLETED can appear while a transferred call is still live; the phone charge arrives at real hang-up
         const waited = Date.now() - new Date(call.updatedAt).getTime() > HANGUP_WAIT_MS;
         // the transcript check makes sure the call's notes are saved before they are read
