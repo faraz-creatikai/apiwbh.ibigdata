@@ -126,13 +126,13 @@ export const updateCampaign = async (req, res, next) => {
 };
 
 // ---------------------------------------------------
-// DELETE ALL CAMPAIGNS (or selected campaigns) + Types + SubTypes
+// DELETE SELECTED CAMPAIGNS ONLY + Types + SubTypes
 // ---------------------------------------------------
 export const deleteCampaign = async (req, res, next) => {
   try {
     const { campaignIds } = req.body;
 
-    // Normalize IDs (string → array)
+    // Normalize IDs (string → array) and strip empty values
     let ids = campaignIds;
     if (typeof ids === "string") {
       try {
@@ -142,61 +142,48 @@ export const deleteCampaign = async (req, res, next) => {
       }
     }
     if (!Array.isArray(ids)) ids = [];
+    ids = ids.filter((id) => typeof id === "string" && id.trim() !== "");
 
-    let campaignsToDelete = [];
+    // 🚫 HARD GUARD: Never allow bulk delete without explicit IDs
+    if (ids.length === 0) {
+      return next(
+        new ApiError(400, "Please select at least one campaign to delete")
+      );
+    }
 
-    // ======================================================
-    // 1️⃣ Fetch campaigns (selected or all)
-    // ======================================================
-    if (ids.length > 0) {
-      campaignsToDelete = await prisma.campaign.findMany({
-        where: { id: { in: ids } },
-      });
+    // 1️⃣ Fetch only the selected campaigns
+    const campaignsToDelete = await prisma.campaign.findMany({
+      where: { id: { in: ids } },
+    });
 
-      if (campaignsToDelete.length === 0) {
-        return next(new ApiError(404, "No valid campaigns found"));
-      }
-    } else {
-      campaignsToDelete = await prisma.campaign.findMany();
-
-      if (campaignsToDelete.length === 0) {
-        return next(new ApiError(404, "No campaigns found to delete"));
-      }
+    if (campaignsToDelete.length === 0) {
+      return next(new ApiError(404, "No valid campaigns found"));
     }
 
     const campaignIdsToDelete = campaignsToDelete.map((c) => c.id);
 
-    // ======================================================
-    // 2️⃣ Delete all SubTypes linked to these Campaigns
-    // ======================================================
+    // 2️⃣ Delete SubTypes linked to these Campaigns
     await prisma.subType.deleteMany({
       where: { campaignId: { in: campaignIdsToDelete } },
     });
 
-    // ======================================================
-    // 3️⃣ Delete all Types linked to these Campaigns
-    // ======================================================
+    // 3️⃣ Delete Types linked to these Campaigns
     await prisma.type.deleteMany({
       where: { campaignId: { in: campaignIdsToDelete } },
     });
 
-    // ======================================================
-    // 4️⃣ Delete Campaigns
-    // ======================================================
+    // 4️⃣ Delete only the selected Campaigns
     await prisma.campaign.deleteMany({
       where: { id: { in: campaignIdsToDelete } },
     });
 
     res.status(200).json({
       success: true,
-      message:
-        ids.length > 0
-          ? "Selected campaigns, types, and subtypes deleted successfully"
-          : "All campaigns, types, and subtypes deleted successfully",
+      message: "Selected campaigns, types, and subtypes deleted successfully",
       deletedCampaignIds: campaignIdsToDelete,
     });
   } catch (error) {
-    console.error("❌ DeleteAllCampaigns Error:", error);
+    console.error("❌ DeleteCampaign Error:", error);
     next(new ApiError(500, error.message));
   }
 };
@@ -231,4 +218,6 @@ export const deleteCampaignbyId = async (req, res, next) => {
     next(new ApiError(500, error.message));
   }
 };
+
+
 
