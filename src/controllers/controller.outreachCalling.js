@@ -4,6 +4,7 @@ import { outreachCalling } from "../utils/outreachCallingClient.js";
 import { processOutreachCallWebhook } from "../utils/outreachCallWebhook.js";
 import { getCustomerAccessFilter } from "./controller.customer.js";
 import { toWaNumber } from "../utils/phone.js";
+import { getLeadContext } from "../utils/leadContext.js";
 
 const seesAll = (a) => a.isSuperAdmin || a.role === "administrator";
 
@@ -33,6 +34,7 @@ export const createCallingAgent = async (req, res, next) => {
       maxCallDurationSec,
       transferNumber,
       transferAfterSec,
+      leadFields,
     } = req.body;
 
     if (!name || !systemPrompt) {
@@ -52,6 +54,7 @@ export const createCallingAgent = async (req, res, next) => {
       maxCallDurationSec,
       transferNumber,
       transferAfterSec,
+      leadFields,
     });
 
     res.status(201).json({ success: true, data: result.data });
@@ -128,6 +131,9 @@ export const startOutreachCall = async (req, res, next) => {
       return next(new ApiError(400, "recipientPhone or valid customerId is required"));
     }
 
+    // customerId has passed the access check above; a typed number gets no details
+    const leadContext = await getLeadContext(agentId, customerId);
+
     const result = await outreachCalling.startCall({
       initiatedByAdminId: req.admin.id,
       initiatedByAdminName: req.admin.name || req.admin.email || "CRM Admin",
@@ -138,6 +144,7 @@ export const startOutreachCall = async (req, res, next) => {
       mode,
       batchId: batchId || null,
       batchName: batchName || null,
+      leadContext,
     });
 
     res.status(201).json({

@@ -5,6 +5,7 @@
 import prisma from "../config/prismaClient.js";
 import { outreachCalling } from "../utils/outreachCallingClient.js";
 import { toWaNumber } from "../utils/phone.js";
+import { getLeadContext } from "../utils/leadContext.js";
 
 const POLL_MS = 5000;
 const CALL_TIMEOUT_MS = 20 * 60_000;
@@ -95,6 +96,7 @@ export const callCustomers = async ({ run, campaign, customers, counts, snapshot
                         batchId: campaign.id,
                         batchName: campaign.name,
                         runId: run.id,
+                        leadContext: await getLeadContext(campaign.aiAgentId, c.id),
                     });
                     callId = result.data.id;
                 } catch (err) {
