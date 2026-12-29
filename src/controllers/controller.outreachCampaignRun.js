@@ -448,6 +448,17 @@ export const getCampaignRuns = async (req, res, next) => {
     }
 };
 
+
+const LEAD_SELECT = {
+    id: true, customerName: true, CountryCode: true, ContactNumber: true, Email: true,
+    Campaign: true, CustomerType: true, CustomerSubType: true, LeadType: true, LeadTemperature: true,
+    City: true, Location: true, SubLocation: true, Area: true, Adderess: true, Facillities: true,
+    ReferenceId: true, CustomerId: true, ClientId: true, CustomerDate: true, CustomerYear: true,
+    Price: true, URL: true, GoogleMap: true, Video: true, Verified: true, Other: true, Description: true,
+    CustomerFields: true, DealClosed: true, isFavourite: true, createdAt: true,
+    AssignTo: { select: { name: true } },
+};
+
 // GET /campaigns/:id/runs/:runId?channel=&status=&page=&limit=  (progress while running, full report after)
 export const getCampaignRun = async (req, res, next) => {
     try {
@@ -473,6 +484,12 @@ export const getCampaignRun = async (req, res, next) => {
 
         // logs only store the customer id, so add names for display
         const customerIds = [...new Set(logs.map((l) => l.customerId))];
+        // full details only for leads this admin is allowed to see
+const leads = await prisma.customer.findMany({
+    where: { AND: [await getCustomerAccessFilter(req.admin), { id: { in: customerIds } }] },
+    select: LEAD_SELECT,
+});
+const leadById = new Map(leads.map((c) => [c.id, c]));
         const [people, msgs, tmap] = await Promise.all([
             prisma.customer.findMany({ where: { id: { in: customerIds } }, select: { id: true, customerName: true, ContactNumber: true, Email: true } }),
             prisma.channelMessage.findMany({
@@ -509,6 +526,7 @@ export const getCampaignRun = async (req, res, next) => {
                         customerName: byId.get(l.customerId)?.customerName ?? "(customer deleted)",
                         contactNumber: byId.get(l.customerId)?.ContactNumber ?? null,
                         email: byId.get(l.customerId)?.Email ?? null,
+                        lead: leadById.get(l.customerId) ?? null,
                         channel: l.channel,
                         status: l.status,
                         detail: l.detail,

@@ -236,7 +236,7 @@ const fire = async (s, now) => {
   // lastRunId is only overwritten when a run really started, so a skipped alarm keeps pointing at the last real report
   await prisma.outreachCampaignSchedule
     .update({ where: { id: s.id }, data: { lastRunStatus: status, lastError: error, ...(runId && { lastRunId: runId }) } })
-    .catch(() => {});
+    .catch(() => { });
 };
 
 /** Call once at server start (next to startCampaignRunMonitor). */
