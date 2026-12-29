@@ -48,7 +48,7 @@ const basicOutcome = (call, setting) => {
   const notes = String(call.notes || "");
 
   if (["NO_ANSWER", "FAILED"].includes(String(call.status)) || duration === 0) return "NO_ANSWER";
-  if (/voicemail|automated message/i.test(notes)) return "NO_ANSWER"; // reached a machine, not a person
+  if (/voicemail|automated message|no person on the line/i.test(notes)) return "NO_ANSWER"; // reached a machine, not a person
   if (duration < setting.minDurationSec || callerTurns < setting.minCallerTurns) return "NO_CONVERSATION";
   return "CONVERSATION";
 };
@@ -72,12 +72,15 @@ Return ONLY a JSON object with these keys:
   "visitDay": string|null,
   "visitTime": string|null,
   "requirement": string|null,
-  "summary": string|null
+  "summary": string|null,
+  "leadTemperature": "hot" | "warm" | "cold",
 }
 Rules:
 - INTERESTED = wants to proceed / agreed to a visit or next step. CALLBACK = asked to be called later. NOT_INTERESTED = clearly declined. CONVERSATION = anything else.
 - Use ONLY what the caller clearly said or confirmed. If unsure, use null. Never guess numbers, places or times.
 - "requirement" and "summary": one short sentence each, in the language the caller used.
+- leadTemperature: hot = wants to proceed or agreed to a next step, warm = engaged or asked for a callback, cold = declined.
+- Voicemail, call screening and other recorded messages are NOT the customer. If no real person spoke, outcome is "CONVERSATION" and leadTemperature is null.
 
 TRANSCRIPT:
 ${compactTranscript(call.transcript)}`;
@@ -163,6 +166,23 @@ const sendEmailChannel = async ({ adminId, customer, template, vars, callId, out
   }
 };
 
+
+const TEMPERATURE_BY_OUTCOME = { INTERESTED: "hot", CALLBACK: "warm", CONVERSATION: "warm", NOT_INTERESTED: "cold" };
+
+const updateLeadTemperature = async (customer, outcome, ai) => {
+  const fallback = TEMPERATURE_BY_OUTCOME[outcome];
+  if (!fallback) return; // NO_ANSWER / NO_CONVERSATION
+  if (ai && ai.leadTemperature === null) return; // AI found no real person
+  const fromAi = String(ai?.leadTemperature || "").toLowerCase();
+  const temperature = ["hot", "warm", "cold"].includes(fromAi) ? fromAi : fallback;
+  // without AI, never downgrade a hot lead just because they talked again
+  if (!ai && String(customer.LeadTemperature).toLowerCase() === "hot") return;
+
+  await prisma.customer
+    .update({ where: { id: customer.id }, data: { LeadTemperature: temperature, updatedAt: new Date() } })
+    .catch((e) => console.error("[CallWebhook] temperature update failed:", e.message));
+};
+
 // ---------- main entry: called by the webhook controller AFTER it has answered 200 ----------
 export const processOutreachCallWebhook = async (call) => {
   if (call.event && call.event !== "call.completed") return;
@@ -183,10 +203,16 @@ export const processOutreachCallWebhook = async (call) => {
   let ai = null;
 
   // AI only for real conversations, only if enabled, and only if some rule could actually use the result
-  if (outcome === "CONVERSATION" && setting.useAi && CONVERSATION_FAMILY.some((o) => hasTemplate(ruleFor(o)))) {
+  /*   if (outcome === "CONVERSATION" && setting.useAi && CONVERSATION_FAMILY.some((o) => hasTemplate(ruleFor(o)))) {
+      ai = await aiAnalyse(call);
+      if (ai && AI_OUTCOMES.includes(ai.outcome)) outcome = ai.outcome;
+    } */
+
+  if (outcome === "CONVERSATION" && setting.useAi) {
     ai = await aiAnalyse(call);
     if (ai && AI_OUTCOMES.includes(ai.outcome)) outcome = ai.outcome;
   }
+  await updateLeadTemperature(customer, outcome, ai);
 
   // INTERESTED / CALLBACK fall back to the generic CONVERSATION rule. NOT_INTERESTED never does (no chasing).
   let rule = ruleFor(outcome);
