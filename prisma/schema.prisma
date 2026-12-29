@@ -154,6 +154,7 @@ enum JourneyNodeType {
   delay
   whatsapp
   email
+  calling
   sms
   condition
   assign

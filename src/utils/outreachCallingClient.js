@@ -61,7 +61,7 @@ export const outreachCalling = {
         recordSend({
           adminId: payload?.initiatedByAdminId ?? null,
           channel: "ai_calling",
-          source: payload?.batchId ? "campaign" : "direct",
+          source: payload?.journeyId ? "journey" : payload?.batchId ? "campaign" : "direct",
           recipient: String(payload?.recipientPhone || ""),
           customerId: payload?.externalCustomerId ?? null,
           runId: payload?.runId ?? null,

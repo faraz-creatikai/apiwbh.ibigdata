@@ -134,6 +134,7 @@ export async function processJourneyExecution(executionId, mode) {
             let edge;
             let branch;
             let delayUntil = null;
+            let retryAt = null; // set by a handler that must run later
             let extra = {};
 
             switch (node.type) {
@@ -166,13 +167,15 @@ export async function processJourneyExecution(executionId, mode) {
 
                 case "email":
                 case "whatsapp":
-                case "sms": {
+                case "sms":
+                case "calling": {
                     // Live runs use the node handler (nodeHandlers.js) when one exists.
                     const handler = nodeHandlers[node.type];
                     if (handler && !isTest) {
                         const result = await handler({ node, config, triggerData, execution, journey });
                         message = result.message;
                         level = result.level ?? "info";
+                        retryAt = result.retryAt ?? null;
                     } else {
                         message = isTest
                             ? `${node.title} simulated successfully. No real message was sent.`
@@ -218,6 +221,15 @@ export async function processJourneyExecution(executionId, mode) {
                 nodeTitle: node.title,
                 ...extra,
             });
+
+            // Handler asked to wait (calling hours): park on this SAME node.
+            if (retryAt) {
+                await prisma.journeyExecution.update({
+                    where: { id: executionId },
+                    data: { status: "queued", currentNodeId: node.id, nextRunAt: retryAt },
+                });
+                return loadExecution(executionId);
+            }
 
             // Live delay: park the execution; the worker resumes it at nextRunAt.
             if (node.type === "delay" && !isTest) {

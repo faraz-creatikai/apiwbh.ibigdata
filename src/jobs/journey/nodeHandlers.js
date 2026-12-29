@@ -2,6 +2,8 @@ import prisma from "../../config/prismaClient.js";
 import { sendEmail } from "../../config/mailer.js";
 import { sendBaileysWhatsApp } from "../../config/twilio.js";
 import { toWaNumber } from "../../utils/phone.js";
+import { outreachCalling } from "../../utils/outreachCallingClient.js";
+import { getLeadContext } from "../../utils/leadContext.js";
 
 /**
  * One entry per node type that does real work. journeyProcessor.js calls
@@ -71,7 +73,65 @@ const fromTemplate = (tpl, data) => {
   };
 };
 
+// AI calls are only placed inside calling hours (IST), same settings as campaigns.
+// Returns null if we can call now, otherwise the Date when calling opens again.
+const nextCallingTime = (now = Date.now()) => {
+  const start = Number(process.env.CAMPAIGN_START_HOUR || 10);
+  const end = Number(process.env.CAMPAIGN_END_HOUR || 19);
+  const IST = 330 * 60_000;
+  const ist = new Date(now + IST);
+  const hour = ist.getUTCHours();
+  if (hour >= start && hour < end) return null;
+  if (hour >= end) ist.setUTCDate(ist.getUTCDate() + 1);
+  ist.setUTCHours(start, 0, 0, 0);
+  return new Date(ist.getTime() - IST);
+};
+
 export const nodeHandlers = {
+  // config = { agentId }
+  async calling({ node, config, execution, journey }) {
+    const skip = (reason) => ({ level: "warning", message: `${node.title} skipped: ${reason}` });
+    if (!config.agentId) return skip("no voice agent selected.");
+    if (!journey.createdById) return skip("journey has no owner.");
+
+    const retryAt = nextCallingTime();
+    if (retryAt) {
+      return { retryAt, message: `${node.title}: outside calling hours, will call at ${retryAt.toISOString()}.` };
+    }
+
+    // Read the customer again: the trigger data can be days old after a delay node.
+    const customer = await prisma.customer.findUnique({
+      where: { id: execution.customerId },
+      select: { id: true, customerName: true, ContactNumber: true, CountryCode: true },
+    });
+    const phone = customer?.ContactNumber ? toWaNumber(customer.ContactNumber, customer.CountryCode) : "";
+    if (!phone) return skip("customer has no phone number.");
+
+    const owner = await prisma.admin.findUnique({ where: { id: journey.createdById }, select: { name: true } });
+    const leadContext = await getLeadContext(config.agentId, customer.id);
+
+    try {
+      const result = await outreachCalling.startCall({
+        initiatedByAdminId: journey.createdById,
+        initiatedByAdminName: owner?.name || "Journey",
+        externalCustomerId: customer.id,
+        recipientName: customer.customerName,
+        recipientPhone: phone,
+        agentId: config.agentId,
+        mode: "AI",
+        batchId: journey.id,
+        batchName: journey.name,
+        journeyId: journey.id,
+        runId: execution.id,
+        leadContext,
+      });
+      return { message: `${node.title}: call started to ${phone} (call id ${result.data.id}).` };
+    } catch (error) {
+      // Not thrown on purpose: a worker retry could ring the same person again.
+      return { level: "warning", message: `${node.title}: call failed: ${error.message}` };
+    }
+  },
+
   async email({ node, config, triggerData, execution, journey }) {
     const to = String(triggerData.email ?? "").trim();
     if (!to) {
