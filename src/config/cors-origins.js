@@ -16,7 +16,8 @@ export const ALLOWED_ORIGINS = [
   "https://app.makemyleads.com",
   "https://app.estateai.in",
   "https://estateai.in",
-  "https://autoflow-dj.vercel.app"
+  "https://autoflow-dj.vercel.app",
+  "https://omsai.ibigdata.in"
 ];
 
 export const clientUrl = "https://omsai.ibigdata.in";
